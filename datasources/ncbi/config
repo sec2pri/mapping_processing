@@ -1,0 +1,11 @@
+source=NCBI
+release=SET_RELEASE
+date=SET_DATE
+provider=https://ftp.ncbi.nih.gov/gene/DATA/
+gene_history_url=https://ftp.ncbi.nih.gov/gene/DATA/gene_history.gz
+gene_info_url=https://ftp.ncbi.nih.gov/gene/DATA/gene_info.gz
+gene_history_file=gene_history.gz
+gene_info_file=gene_info.gz
+java_class=org.sec2pri.NcbiTxt
+system_code=L
+comparison_file=NCBI_secID2priID.tsv

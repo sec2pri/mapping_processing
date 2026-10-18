@@ -1,0 +1,11 @@
+source=HMDB
+release=SET_RELEASE
+# Set this to the download date used for the HMDB archive.
+date=SET_DATE
+provider=SET_PROVIDER_URL
+url=SET_HMDB_ZIP_URL
+archive_file=hmdb_metabolites.zip
+input_file=hmdb_metabolites.zip
+java_class=org.sec2pri.HmdbXml
+system_code=Ch
+comparison_file=HMDB_secID2priID.tsv

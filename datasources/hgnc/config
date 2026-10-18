@@ -1,0 +1,11 @@
+source=HGNC
+release=SET_RELEASE
+date=SET_DATE
+provider=https://www.genenames.org/download/archive/quarterly/tsv/
+withdrawn_url=SET_WITHDRAWN_TSV_URL
+complete_url=SET_COMPLETE_SET_TSV_URL
+withdrawn_file=withdrawn.tsv
+complete_file=hgnc_complete_set.tsv
+java_class=org.sec2pri.HgncTxt
+system_code=H
+comparison_file=HGNC_secID2priID.tsv

@@ -1,0 +1,10 @@
+java/target/
+*/recentData/*
+!*/recentData/.gitkeep
+*.gz
+*.zip
+*.sdf
+mapping_old.txt
+mapping_new.txt
+added.txt
+removed.txt

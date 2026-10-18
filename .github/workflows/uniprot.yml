@@ -1,0 +1,29 @@
+name: Build UniProt mappings
+on: {workflow_dispatch: {}}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '11', cache: maven}
+      - name: Download
+        shell: bash
+        run: |
+          set -euo pipefail; . datasources/uniprot/config
+          wget --tries=5 "$fasta_url" -O "$fasta_file"
+          wget --tries=5 "$deleted_url" -O "$deleted_file"
+          wget --tries=5 "$secondary_url" -O "$secondary_file"
+      - name: Build
+        working-directory: java
+        run: mvn -B clean package assembly:single
+      - name: Process and validate
+        shell: bash
+        run: |
+          set -euo pipefail; . datasources/uniprot/config; out='datasources/uniprot/recentData'; rm -rf "$out"; mkdir -p "$out"
+          java -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar "$java_class" "$fasta_file" "$deleted_file" "$secondary_file" "$out" "$release" "$date" "$provider" "$system_code"
+          scripts/validate_outputs.sh "$source" "$out" true
+          scripts/compare_mapping.sh "datasources/uniprot/data/$comparison_file" "$out/$comparison_file"
+      - uses: actions/upload-artifact@v4
+        with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: error}

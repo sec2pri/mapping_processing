@@ -1,0 +1,1 @@
+package org.bridgedb; public class Xref{final String id;public Xref(String i,DataSource d){id=i;}public Xref(String i,DataSource d,boolean p){id=i;}public boolean equals(Object o){return o instanceof Xref&&id.equals(((Xref)o).id);}public int hashCode(){return id.hashCode();}}

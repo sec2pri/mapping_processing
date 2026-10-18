@@ -1,0 +1,3 @@
+#tax_id	GeneID	Discontinued_GeneID	Discontinued_Symbol	Discontinue_Date
+9606	10	100	OLDNAT	20200101
+9606	-	101	WITHDRAWN	20200101
