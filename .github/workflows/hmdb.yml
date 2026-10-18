@@ -17,12 +17,42 @@ jobs:
       - name: Build
         working-directory: java
         run: mvn -B clean package assembly:single
-      - name: Process and validate
+      - name: Process
         shell: bash
         run: |
-          set -euo pipefail; . datasources/hmdb/config; out='datasources/hmdb/recentData'; rm -rf "$out"; mkdir -p "$out"
-          java -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar "$java_class" "$input_file" "$out" "$release" "$date" "$provider"
-          bash scripts/validate_outputs.sh "$source" "$out"
-          bash scripts/compare_mapping.sh "datasources/hmdb/data/$comparison_file" "$out/$comparison_file"
+          set -euo pipefail
+
+          . datasources/chebi/config
+
+          out="datasources/chebi/recentData"
+
+          rm -rf "$out"
+          mkdir -p "$out"
+
+          echo "Running ChEBI preprocessing..."
+
+          java \
+            -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
+            "$java_class" \
+            "$input_file" \
+            "$out" \
+            "$release" \
+            "$date" \
+            "$provider"
+
+          echo "Generated outputs:"
+          find "$out" -maxdepth 1 -type f -printf '%f\n' | sort
+
+          echo "Validating outputs..."
+
+          bash scripts/validate_outputs.sh \
+            "$source" \
+            "$out"
+
+          echo "Comparing mappings..."
+
+          bash scripts/compare_mapping.sh \
+            "datasources/chebi/data/$comparison_file" \
+            "$out/$comparison_file"
       - uses: actions/upload-artifact@v4
         with: {name: hmdb_processed, path: 'datasources/hmdb/recentData/', if-no-files-found: error}
