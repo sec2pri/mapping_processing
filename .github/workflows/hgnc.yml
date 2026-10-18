@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail; . datasources/hgnc/config; out='datasources/hgnc/recentData'; rm -rf "$out"; mkdir -p "$out"
           java -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar "$java_class" "$withdrawn_file" "$complete_file" "$out" "$release" "$date" "$provider" "$system_code"
-          scripts/validate_outputs.sh "$source" "$out"
-          scripts/compare_mapping.sh "datasources/hgnc/data/$comparison_file" "$out/$comparison_file"
+          bash scripts/validate_outputs.sh "$source" "$out"
+          bash scripts/compare_mapping.sh "datasources/hgnc/data/$comparison_file" "$out/$comparison_file"
       - uses: actions/upload-artifact@v4
         with: {name: hgnc_processed, path: 'datasources/hgnc/recentData/', if-no-files-found: error}
