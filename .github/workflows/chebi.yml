@@ -7,292 +7,401 @@ on:
     paths:
       - '.github/workflows/chebi.yml'
       - 'java/src/org/sec2pri/**'
-      - 'datasources/chebi/conf**'
+      - 'datasources/chebi/config'
 
   schedule:
-    - cron: '0 0 1**5 * *'
+    - cron: '0 0 1,15 * *'
 
 
 permissions:
-  contents:***ad
+  contents: read
 
 
 jobs:
 
   process_chebi:
 
-  ***ame: Process ChEBI
-    runs-on: ***ntu-latest
+    name: Process ChEBI
+    runs-on: ubuntu-latest
 
     steps:
 
-      # ***--------------------------------***-----------------
-      # Checko***      # ------------------------***----------------------------
+      # ---------------------------------------------------------
+      # Checkout
+      # ---------------------------------------------------------
 
-  *** - name: Checkout repository
-   ***  uses: actions/checkout@v5
-
-
-  *** # -----------------------------***-----------------------
-      # ***a
-      # ----------------------***------------------------------
-
-***   - name: Set up Java
-        u***: actions/setup-java@v5
-        ***h:
-          distribution: temur***          java-version: '11'
-   ***    cache: maven
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
 
-      # -----***--------------------------------***------------
-      # Read config***d download ChEBI
-      # -------***--------------------------------***----------
+      # ---------------------------------------------------------
+      # Java setup
+      # ---------------------------------------------------------
 
-      - name: Downlo***ChEBI
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '11'
+          cache: maven
+
+
+      # ---------------------------------------------------------
+      # Download ChEBI
+      # ---------------------------------------------------------
+
+      - name: Download ChEBI
         shell: bash
-      ***un: |
-          set -euo pipefai***          . datasources/chebi/co***g
+        run: |
+          set -euo pipefail
 
-          echo "ChEBI release***release"
-          echo "Downloa***RL: $url"
+          . datasources/chebi/config
+
+          echo "ChEBI release: $release"
+          echo "Release date: $date"
+          echo "Download URL: $url"
 
           wget \
-    ***     --tries=5 \
-            --t***out=60 \
+            --tries=5 \
+            --timeout=60 \
             "$url" \
-  ***       -O "$archive_file"
+            -O "$archive_file"
 
-     ***  test -s "$archive_file"
+          if [ ! -s "$archive_file" ]; then
+            echo "ERROR: ChEBI archive was not downloaded."
+            exit 1
+          fi
 
-     ***  echo "Downloaded:"
-          l***lh "$archive_file"
+          echo "Downloaded archive:"
+          ls -lh "$archive_file"
 
-          gu***p -f "$archive_file"
+          gunzip -f "$archive_file"
 
-          ***t -s "$input_file"
+          if [ ! -s "$input_file" ]; then
+            echo "ERROR: ChEBI SDF was not created after decompression."
+            exit 1
+          fi
 
-          ec***"Input SDF:"
-          ls -lh "$***ut_file"
+          echo "ChEBI SDF:"
+          ls -lh "$input_file"
 
 
-      # -------------***--------------------------------***----
-      # Build Java
-      # ***--------------------------------***-----------------
+      # ---------------------------------------------------------
+      # Build
+      # ---------------------------------------------------------
 
-      - name:***ild Java
+      - name: Build Java
         shell: bash
-   ***  working-directory: java
-      ***un: |
-          set -euo pipefai***          mvn -B clean package a***mbly:single
+        working-directory: java
+        run: |
+          set -euo pipefail
 
-          echo "Gen***ted JARs:"
-          ls -lh targ***
+          mvn -B clean package assembly:single
+
+          echo "Generated Maven files:"
+          ls -lh target/
 
 
-      # ---------------------***-------------------------------
-***   # Process ChEBI
-      # -----***--------------------------------***------------
+      # ---------------------------------------------------------
+      # Process
+      # ---------------------------------------------------------
 
-      - name: Proc*** ChEBI
+      - name: Process ChEBI
         shell: bash
-     ***run: |
-          set -euo pipefa***
-          . datasources/chebi/c***ig
+        run: |
+          set -euo pipefail
 
-          output_dir="dataso***es/chebi/recentData"
+          . datasources/chebi/config
 
-          ***-rf "$output_dir"
-          mkdi***p "$output_dir"
+          output_dir="datasources/chebi/recentData"
 
-          java ***           -cp java/target/mappi***preprocessing-1.0.0-jar-with-dep***encies.jar \
-            "$java_***ss" \
-            "$input_file" ***           "$output_dir" \
-     ***    "$release" \
-            "$d***" \
+          jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
+
+          if [ ! -s "$jar_file" ]; then
+            echo "ERROR: Java JAR not found:"
+            echo "$jar_file"
+            exit 1
+          fi
+
+          rm -rf "$output_dir"
+          mkdir -p "$output_dir"
+
+          echo "Running ChEBI preprocessing..."
+
+          java \
+            -cp "$jar_file" \
+            "$java_class" \
+            "$input_file" \
+            "$output_dir" \
+            "$release" \
+            "$date" \
             "$provider"
 
-   ***    echo ""
-          echo "Gene***ed files:"
-          ls -lh "$ou***t_dir"
+          echo ""
+          echo "Generated files:"
+
+          find "$output_dir" \
+            -maxdepth 1 \
+            -type f \
+            -printf '%f\n' \
+            | sort
 
 
-      # ---------------***--------------------------------***--
-      # Basic output check
-  *** # -----------------------------***-----------------------
+      # ---------------------------------------------------------
+      # Check expected output files
+      # ---------------------------------------------------------
 
-      -***me: Check outputs
-        shell:***sh
+      - name: Check output files
+        shell: bash
         run: |
-          set ***o pipefail
+          set -euo pipefail
 
-          output_dir***atasources/chebi/recentData"
+          output_dir="datasources/chebi/recentData"
 
-  ***     primary="$output_dir/ChEBI_***IDs.tsv"
-          mappings="$ou***t_dir/ChEBI_secID2priID.tsv"
-   ***    synonyms="$output_dir/ChEBI_***e2synonym.tsv"
-          sssom="***tput_dir/ChEBI_secID2priID.sssom***v"
-          bridge="$output_dir***EBI_secID2priID.bridge"
+          primary="$output_dir/ChEBI_priIDs.tsv"
+          mappings="$output_dir/ChEBI_secID2priID.tsv"
+          synonyms="$output_dir/ChEBI_name2synonym.tsv"
+          sssom="$output_dir/ChEBI_secID2priID.sssom.tsv"
+          bridge="$output_dir/ChEBI_secID2priID.bridge"
 
-       ***test -s "$primary"
-          tes***s "$mappings"
-          test -s ***ynonyms"
-          test -s "$sss***
-          test -s "$bridge"
+          required_files=(
+            "$primary"
+            "$mappings"
+            "$synonyms"
+            "$sssom"
+            "$bridge"
+          )
 
-  ***     primary_count=$(tail -n +2 ***rimary" | wc -l)
-          mappi***count=$(tail -n +2 "$mappings" |*** -l)
-          synonym_count=$(t*** -n +2 "$synonyms" | wc -l)
+          for file in "${required_files[@]}"; do
 
-   ***    echo "Primary IDs: $primary_***nt"
-          echo "Secondary-to***imary mappings: $mapping_count"
-***       echo "Name/synonym mappin*** $synonym_count"
+            if [ ! -s "$file" ]; then
+              echo "ERROR: Missing or empty output:"
+              echo "$file"
+              exit 1
+            fi
+
+            echo "OK: $file"
+
+          done
+
+
+      # ---------------------------------------------------------
+      # Check normal TSV structure
+      # ---------------------------------------------------------
+
+      - name: Check TSV headers
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          output_dir="datasources/chebi/recentData"
+
+          primary_header=$(
+            head -n 1 "$output_dir/ChEBI_priIDs.tsv" |
+            tr -d '\r'
+          )
+
+          mapping_header=$(
+            head -n 1 "$output_dir/ChEBI_secID2priID.tsv" |
+            tr -d '\r'
+          )
+
+          synonym_header=$(
+            head -n 1 "$output_dir/ChEBI_name2synonym.tsv" |
+            tr -d '\r'
+          )
+
+          expected_mapping_header=$(printf 'primaryID\tsecondaryID')
+
+          expected_synonym_header=$(printf 'primaryID\tname\tsynonym')
+
+          if [ "$primary_header" != "primaryID" ]; then
+            echo "ERROR: Unexpected ChEBI_priIDs.tsv header:"
+            printf '%s\n' "$primary_header"
+            exit 1
+          fi
+
+          if [ "$mapping_header" != "$expected_mapping_header" ]; then
+            echo "ERROR: Unexpected ChEBI_secID2priID.tsv header:"
+            printf '%s\n' "$mapping_header"
+            exit 1
+          fi
+
+          if [ "$synonym_header" != "$expected_synonym_header" ]; then
+            echo "ERROR: Unexpected ChEBI_name2synonym.tsv header:"
+            printf '%s\n' "$synonym_header"
+            exit 1
+          fi
+
+          echo "All TSV headers are correct."
+
+
+      # ---------------------------------------------------------
+      # Basic QC
+      # ---------------------------------------------------------
+
+      - name: Check output counts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          output_dir="datasources/chebi/recentData"
+
+          primary_count=$(
+            tail -n +2 "$output_dir/ChEBI_priIDs.tsv" |
+            wc -l |
+            tr -d ' '
+          )
+
+          mapping_count=$(
+            tail -n +2 "$output_dir/ChEBI_secID2priID.tsv" |
+            wc -l |
+            tr -d ' '
+          )
+
+          synonym_count=$(
+            tail -n +2 "$output_dir/ChEBI_name2synonym.tsv" |
+            wc -l |
+            tr -d ' '
+          )
+
+          echo "======================================"
+          echo "ChEBI output"
+          echo "======================================"
+
+          echo "Primary IDs:            $primary_count"
+          echo "Secondary ID mappings:  $mapping_count"
+          echo "Name/synonym mappings:  $synonym_count"
+
+          echo "======================================"
 
           if [ "$primary_count" -eq 0 ]; then
-   ***      echo "ERROR: No primary ID***ere generated."
-            exit***          fi
+            echo "ERROR: No primary IDs were generated."
+            exit 1
+          fi
 
           if [ "$mapping_count" -eq 0 ]; then
-       ***  echo "ERROR: No secondary-to-p***ary mappings were generated."
-  ***       exit 1
-          fi
-
-    ***   if [ "$synonym_count" -eq 0 ]***hen
-            echo "ERROR: No ***e/synonym mappings were generate***
+            echo "ERROR: No secondary-to-primary mappings were generated."
             exit 1
-          fi***      # ------------------------***----------------------------
-   ***# Check TSV structure
-      # --***--------------------------------***---------------
+          fi
 
-      - name: C***k TSV headers
-        shell: bas***       run: |
-          set -euo***pefail
-
-          output_dir="da***ources/chebi/recentData"
-
-      *** primary_header=$(head -n 1 "$ou***t_dir/ChEBI_priIDs.tsv")
-       ***mapping_header=$(head -n 1 "$out***_dir/ChEBI_secID2priID.tsv")
-   ***    synonym_header=$(head -n 1 "***tput_dir/ChEBI_name2synonym.tsv"***          if [ "$primary_header" != "primaryID" ]; then
-           ***ho "ERROR: Wrong primary-ID head***"
-            echo "$primary_hea***"
+          if [ "$synonym_count" -eq 0 ]; then
+            echo "ERROR: No name/synonym mappings were generated."
             exit 1
-          f***          expected_mapping=$(pri*** 'primaryID\tsecondaryID')
-
-    ***   if [ "$mapping_header" != "$expected_mapping" ]; then
-          ***cho "ERROR: Wrong mapping header***            echo "$mapping_heade***            exit 1
           fi
-***        expected_synonym=$(print***primaryID\tname\tsynonym')
-
-    ***   if [ "$synonym_header" != "$expected_synonym" ]; then
-          ***cho "ERROR: Wrong synonym header***            echo "$synonym_heade***            exit 1
-          fi
-***        echo "TSV headers are co***ct."
 
 
-      # -----------------***--------------------------------***
-      # Validate ChEBI IDs
-    *** -------------------------------***---------------------
+      # ---------------------------------------------------------
+      # Identifier QC
+      # ---------------------------------------------------------
 
-      - n***: Check ChEBI identifiers
-      ***hell: bash
+      - name: Check ChEBI identifiers
+        shell: bash
         run: |
-      *** set -euo pipefail
+          set -euo pipefail
 
-          ou***t_dir="datasources/chebi/recentD***"
+          output_dir="datasources/chebi/recentData"
 
           pattern='^CHEBI:[0-9]+$'
 
-          tail -n +2 "$outpu***ir/ChEBI_priIDs.tsv" \
-         ***| cut -f1 \
-            > primar***ds.txt
+          tail -n +2 "$output_dir/ChEBI_priIDs.tsv" \
+            | cut -f1 \
+            | tr -d '\r' \
+            > primary_ids.txt
 
-          tail -n +2 "$o***ut_dir/ChEBI_secID2priID.tsv" \
-***         | cut -f1 \
-           ***mapping_primary_ids.txt
+          tail -n +2 "$output_dir/ChEBI_secID2priID.tsv" \
+            | cut -f1 \
+            | tr -d '\r' \
+            > mapping_primary_ids.txt
 
-       ***tail -n +2 "$output_dir/ChEBI_se***2priID.tsv" \
-            | cut *** \
-            > secondary_ids.t***
-          if grep -nvE "$patter***primary_ids.txt; then
-          ***cho "ERROR: Invalid primary ChEB***Ds."
+          tail -n +2 "$output_dir/ChEBI_secID2priID.tsv" \
+            | cut -f2 \
+            | tr -d '\r' \
+            > secondary_ids.txt
+
+          if grep -nvE "$pattern" primary_ids.txt > invalid_primary.txt; then
+
+            echo "ERROR: Invalid primary ChEBI IDs:"
+
+            head -n 50 invalid_primary.txt
+
             exit 1
-        ***i
 
-          if grep -nvE "$patt***" mapping_primary_ids.txt; then
-***         echo "ERROR: Invalid ma***d primary ChEBI IDs."
-          ***xit 1
           fi
 
-          if***ep -nvE "$pattern" secondary_ids***t; then
-            echo "ERROR:***valid secondary ChEBI IDs."
-    ***     exit 1
+          if grep -nvE "$pattern" mapping_primary_ids.txt > invalid_mapping_primary.txt; then
+
+            echo "ERROR: Invalid mapping primary IDs:"
+
+            head -n 50 invalid_mapping_primary.txt
+
+            exit 1
+
           fi
 
-      *** echo "ChEBI identifier format i***orrect."
+          if grep -nvE "$pattern" secondary_ids.txt > invalid_secondary.txt; then
 
+            echo "ERROR: Invalid secondary ChEBI IDs:"
 
-      # -------------***--------------------------------***----
-      # Compare with stored***pping only if it exists
-      # ***--------------------------------***-----------------
+            head -n 50 invalid_secondary.txt
 
-      - name:***mpare mappings
-        shell: ba***        run: |
-          set -eu***ipefail
+            exit 1
 
-          . datasources***ebi/config
-
-          old_file="***asources/chebi/data/$comparison_***e"
-          new_file="datasourc***chebi/recentData/$comparison_fil***
-          if [ ! -f "$old_file" ]; then
-            echo "No histo***al mapping file available."
-    ***     echo "Skipping comparison."***          exit 0
           fi
 
- ***      echo "Old mapping:"
-      *** echo "$old_file"
+          echo "All ChEBI IDs have the expected format."
 
-          ech***New mapping:"
-          echo "$n***file"
 
-          tail -n +2 "$ol***ile" \
+      # ---------------------------------------------------------
+      # Cross-check primary IDs
+      # ---------------------------------------------------------
+
+      - name: Check mapping consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          output_dir="datasources/chebi/recentData"
+
+          tail -n +2 "$output_dir/ChEBI_priIDs.tsv" \
+            | cut -f1 \
             | tr -d '\r' \
             | sort -u \
-            > old.txt
+            > all_primary_ids.txt
 
-          tail -n +2 "$new_file" \
+          tail -n +2 "$output_dir/ChEBI_secID2priID.tsv" \
+            | cut -f1 \
             | tr -d '\r' \
             | sort -u \
-            > new.txt
+            > mapped_primary_ids.txt
 
-          comm -13 old.txt new.txt > added.txt
-          comm -23 old.txt new.txt > removed.txt
+          comm \
+            -23 \
+            mapped_primary_ids.txt \
+            all_primary_ids.txt \
+            > missing_primary_ids.txt
 
-          old_count=$(wc -l < old.txt)
-          new_count=$(wc -l < new.txt)
-          added_count=$(wc -l < added.txt)
-          removed_count=$(wc -l < removed.txt)
+          if [ -s missing_primary_ids.txt ]; then
 
-          echo ""
-          echo "Old mapping pairs: $old_count"
-          echo "New mapping pairs: $new_count"
-          echo "Added pairs: $added_count"
-          echo "Removed pairs: $removed_count"
+            echo "ERROR:"
+            echo "Mapped primary IDs are missing from ChEBI_priIDs.tsv:"
 
-          echo ""
-          echo "Example added mappings:"
-          head -n 20 added.txt || true
+            head -n 50 missing_primary_ids.txt
 
-          echo ""
-          echo "Example removed mappings:"
-          head -n 20 removed.txt || true
+            exit 1
+
+          fi
+
+          echo "Mapping consistency check passed."
 
 
-      # -------------------------------------------------------
-      # Upload
-      # -------------------------------------------------------
+      # ---------------------------------------------------------
+      # Check SSSOM
+      # ---------------------------------------------------------
 
-      - name: Upload processed ChEBI files
-        uses: actions/upload-artifact@v4
-        with:
-          name: chebi_processed
-          path: datasources/chebi/recentData/
-          if-no-files-found: error
+      - name: Check SSSOM output
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sssom="datasources
