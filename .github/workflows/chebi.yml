@@ -85,7 +85,18 @@ jobs:
           echo "ChEBI SDF:"
           ls -lh "$input_file"
 
+# ---------------------------------------------------------
+      # Debug input SDF property tags
+      # ---------------------------------------------------------
+      - name: Debug ChEBI SDF Tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/chebi/config
+          echo "=== Top 25 Most Frequent SDF Property Tags ==="
+          grep -E '^> <.*>' "$input_file" | sort | uniq -c | sort -nr | head -n 25
 
+          
       # ---------------------------------------------------------
       # Build
       # ---------------------------------------------------------
@@ -146,7 +157,30 @@ jobs:
             -printf '%f\n' \
             | sort
 
+# ---------------------------------------------------------
+      # Debug generated TSV samples
+      # ---------------------------------------------------------
+      - name: Debug Generated TSVs
+        shell: bash
+        run: |
+          output_dir="datasources/chebi/recentData"
+          
+          echo "======================================"
+          echo "Sample: ChEBI_priIDs.tsv"
+          echo "======================================"
+          head -n 10 "$output_dir/ChEBI_priIDs.tsv" || true
+          
+          echo ""
+          echo "======================================"
+          echo "Sample: ChEBI_secID2priID.tsv"
+          echo "======================================"
+          head -n 10 "$output_dir/ChEBI_secID2priID.tsv" || true
 
+          echo ""
+          echo "======================================"
+          echo "Sample: ChEBI_name2synonym.tsv"
+          echo "======================================"
+          head -n 10 "$output_dir/ChEBI_name2synonym.tsv" || true
       # ---------------------------------------------------------
       # Check expected output files
       # ---------------------------------------------------------
