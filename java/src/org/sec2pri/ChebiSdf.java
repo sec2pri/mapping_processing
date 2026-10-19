@@ -69,42 +69,47 @@ public final class ChebiSdf {
         return data;
     }
 
-    static void parseSecondaryIds(File file, MappingData data) throws IOException {
+static void parseSecondaryIds(File file, MappingData data) throws IOException {
         if (file == null || !file.exists()) {
             System.err.println("[WARN] Secondary IDs file not found: " + file);
             return;
         }
 
+        int totalRows = 0;
+        int pairsAdded = 0;
+
         try (BufferedReader in = new BufferedReader(new FileReader(file))) {
             String line;
-            boolean headerChecked = false;
-            int priCol = 0;
-            int secCol = 1;
+            int priCol = -1;
+            int secCol = -1;
 
             while ((line = in.readLine()) != null) {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
 
                 String[] parts = line.split("\t");
-                if (parts.length < 2) continue;
+                totalRows++;
 
-                if (!headerChecked) {
-                    headerChecked = true;
-                    String col0 = parts[0].trim().toUpperCase(Locale.ROOT);
-                    String col1 = parts[1].trim().toUpperCase(Locale.ROOT);
-
-                    if (col0.contains("SEC") && (col1.contains("PRI") || col1.contains("ID") || col1.contains("CHEBI"))) {
-                        secCol = 0;
-                        priCol = 1;
-                        continue;
-                    } else if ((col0.contains("PRI") || col0.contains("ID") || col0.contains("CHEBI")) && col1.contains("SEC")) {
-                        priCol = 0;
-                        secCol = 1;
-                        continue;
-                    } else if (col0.equals("ID") || col0.equals("CHEBI_ID") || col1.equals("SECONDARY_ID")) {
-                        continue;
+                // Dynamically identify column indices from the header line
+                if (priCol == -1 && secCol == -1) {
+                    for (int i = 0; i < parts.length; i++) {
+                        String col = parts[i].trim().toUpperCase(Locale.ROOT);
+                        if (col.equals("COMPOUND_ID") || col.equals("PRIMARY_ID") || col.equals("CHEBI_ID")) {
+                            priCol = i;
+                        } else if (col.contains("SECONDARY")) {
+                            secCol = i;
+                        }
+                    }
+                    if (priCol != -1 && secCol != -1) {
+                        continue; // Skip header line
+                    } else {
+                        // Default index fallback for headerless files
+                        priCol = parts.length > 2 ? 1 : 0;
+                        secCol = parts.length > 2 ? 2 : 1;
                     }
                 }
+
+                if (parts.length <= Math.max(priCol, secCol)) continue;
 
                 String priId = parts[priCol].trim();
                 String secId = parts[secCol].trim();
@@ -113,9 +118,11 @@ public final class ChebiSdf {
                     MappingData.Entity e = data.entity(priId);
                     String label = (e != null) ? e.primaryLabel : "";
                     data.addPair(priId, label, secId, "");
+                    pairsAdded++;
                 }
             }
         }
+        System.out.println("[INFO] Read " + totalRows + " rows from secondary_ids.tsv, recorded " + pairsAdded + " secondary ID pairs.");
     }
 
     private static void recordSdf(Map<String, List<String>> p, MappingData data) {
