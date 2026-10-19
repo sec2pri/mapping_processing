@@ -27,34 +27,44 @@ final class OutputWriter {
     static void writeAll(MappingData data, SourceConfig config, File outputDir)
             throws IOException, IDMapperException, ClassNotFoundException {
         prepare(outputDir);
-        writePrimary(data, new File(outputDir, config.sourceName + "_priIDs.tsv"));
-        writePairs(data, new File(outputDir, config.sourceName + "_secID2priID.tsv"));
-        writeNames(data, new File(outputDir, config.sourceName + "_name2synonym.tsv"));
+        writePrimary(data, config, new File(outputDir, config.sourceName + "_priIDs.tsv"));
+        writePairs(data, config, new File(outputDir, config.sourceName + "_secID2priID.tsv"));
+        writeNames(data, config, new File(outputDir, config.sourceName + "_name2synonym.tsv"));
         writeSssom(data, config, new File(outputDir, config.sourceName + "_secID2priID.sssom.tsv"));
         writeBridgeDb(data, config, new File(outputDir, config.sourceName + "_secID2priID.bridge"));
     }
 
-    private static void writePrimary(MappingData data, File file) throws IOException {
+    private static void writePrimary(MappingData data, SourceConfig config, File file) throws IOException {
         try (BufferedWriter out = writer(file)) {
             row(out, "primaryID");
-            for (MappingData.Entity entity : data.entities()) row(out, entity.primaryId);
+            for (MappingData.Entity entity : data.entities()) {
+                row(out, config.curie(entity.primaryId));
+            }
         }
     }
 
-    private static void writePairs(MappingData data, File file) throws IOException {
+    private static void writePairs(MappingData data, SourceConfig config, File file) throws IOException {
         try (BufferedWriter out = writer(file)) {
             row(out, "primaryID", "secondaryID");
-            for (MappingData.Pair pair : data.pairs()) row(out, pair.primaryId, pair.secondaryId);
+            for (MappingData.Pair pair : data.pairs()) {
+                row(out, config.curie(pair.primaryId), config.curie(pair.secondaryId));
+            }
         }
     }
 
-    private static void writeNames(MappingData data, File file) throws IOException {
+    private static void writeNames(MappingData data, SourceConfig config, File file) throws IOException {
         try (BufferedWriter out = writer(file)) {
             row(out, "primaryID", "name", "synonym");
             for (MappingData.Entity entity : data.entities()) {
                 if (entity.primaryLabel.isEmpty() && entity.synonyms.isEmpty()) continue;
-                if (entity.synonyms.isEmpty()) row(out, entity.primaryId, entity.primaryLabel, "");
-                else for (String synonym : entity.synonyms) row(out, entity.primaryId, entity.primaryLabel, synonym);
+                String formattedId = config.curie(entity.primaryId);
+                if (entity.synonyms.isEmpty()) {
+                    row(out, formattedId, entity.primaryLabel, "");
+                } else {
+                    for (String synonym : entity.synonyms) {
+                        row(out, formattedId, entity.primaryLabel, synonym);
+                    }
+                }
             }
         }
     }
@@ -112,7 +122,8 @@ final class OutputWriter {
         Set<Xref> added = new HashSet<>();
         Map<String, Xref> primary = new java.util.LinkedHashMap<>();
         for (MappingData.Entity entity : data.entities()) {
-            Xref px = new Xref(entity.primaryId, ds);
+            String formattedId = config.curie(entity.primaryId);
+            Xref px = new Xref(formattedId, ds);
             primary.put(entity.primaryId, px);
             add(db, added, px);
             db.addLink(px, px);
@@ -123,7 +134,7 @@ final class OutputWriter {
             if (pair.withdrawn()) continue;
             Xref px = primary.get(pair.primaryId);
             if (px == null) continue;
-            Xref sx = new Xref(pair.secondaryId, ds, false);
+            Xref sx = new Xref(config.curie(pair.secondaryId), ds, false);
             add(db, added, sx);
             db.addLink(px, sx);
         }
@@ -134,13 +145,16 @@ final class OutputWriter {
     private static void add(GdbConstruct db, Set<Xref> added, Xref xref) throws IDMapperException {
         if (added.add(xref)) db.addGene(xref);
     }
+
     private static void prepare(File dir) throws IOException {
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create output directory: " + dir);
         if (!dir.isDirectory()) throw new IOException("Not a directory: " + dir);
     }
+
     private static BufferedWriter writer(File file) throws IOException {
         return Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8);
     }
+
     private static void row(BufferedWriter out, String... values) throws IOException {
         for (int i = 0; i < values.length; i++) {
             if (i > 0) out.write('\t');
@@ -148,11 +162,14 @@ final class OutputWriter {
         }
         out.newLine();
     }
+
     private static String tsv(String value) {
         return value == null ? "" : value.replace('\t', ' ').replace('\r', ' ').replace('\n', ' ');
     }
+
     private static void meta(BufferedWriter out, String key, String value) throws IOException {
         if (value != null && !value.isEmpty()) out.write("# " + key + ": \"" + metadata(value) + "\"\n");
     }
+
     private static String metadata(String value) { return value.replace("\\", "\\\\").replace("\"", "\\\""); }
 }
