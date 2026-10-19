@@ -24,15 +24,15 @@ final class SourceConfig {
         this.idPrefix = idPrefix;
         this.mappingDate = mappingDate;
 
-        // Format version tag (e.g., 255 -> rel255, or rel255 -> rel255)
+        // Clean and format version tag (e.g. "255" -> "rel255", "rel255" -> "rel255")
         String relTag = (version != null && !version.trim().isEmpty())
-                ? (version.startsWith("rel") ? version : "rel" + version)
+                ? (version.startsWith("rel") ? version.trim() : "rel" + version.trim())
                 : "rel";
 
-        // Dynamically set mapping_set_id (e.g., omicsfixid_chebi_rel255)
+        // Dynamically assign mapping_set_id using release tag (e.g. omicsfixid_chebi_rel255)
         this.mappingSetId = "omicsfixid_" + sourceName.toLowerCase() + "_" + relTag;
 
-        // Dynamically format mapping_provider URL
+        // Dynamically assign mapping_provider URL
         if (mappingProvider != null && !mappingProvider.trim().isEmpty()) {
             this.mappingProvider = mappingProvider.replaceAll("rel\\d+", relTag);
         } else {
