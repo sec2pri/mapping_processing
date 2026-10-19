@@ -100,7 +100,7 @@ jobs:
           echo "Generated Maven files:"
           ls -lh target/
 
-# ---------------------------------------------------------
+      # ---------------------------------------------------------
       # Process
       # ---------------------------------------------------------
       - name: Process ChEBI
@@ -135,6 +135,14 @@ jobs:
             "$REL" \
             "$REL_DATE" \
             "$DYNAMIC_PROVIDER"
+
+          echo ""
+          echo "Generated files:"
+          find "$output_dir" \
+            -maxdepth 1 \
+            -type f \
+            -printf '%f\n' \
+            | sort
 
       # ---------------------------------------------------------
       # Check expected output files
@@ -315,6 +323,64 @@ jobs:
           echo "SSSOM check passed."
 
       # ---------------------------------------------------------
+      # RegEx and Diff test vs Zenodo Baseline
+      # ---------------------------------------------------------
+      - name: RegEx and Diff test
+        run: |
+          set -euo pipefail
+          chmod +x datasources/chebi/config
+          . datasources/chebi/config
+          old="datasources/chebi/data/$to_check_from_zenodo"
+          new="datasources/chebi/recentData/$to_check_from_zenodo"
+
+          wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
+          CHEBI_ID=$(awk -F '\t' '$1 == "ChEBI" {print $10}' datasources.tsv)
+
+          awk -F '\t' '{print $1}' "$new" > column1.txt
+          awk -F '\t' '{print $2}' "$new" > column2.txt
+
+          if grep -nqvE "$CHEBI_ID" "column1.txt"; then
+            echo "All lines in primary column match pattern."
+          else
+            echo "Error: At least one line in primary column does not match pattern."
+            exit 1
+          fi
+
+          if [ -f "$old" ] && [ -s "$old" ]; then
+            cat "$old" | sort | tr -d "\r" > ids_old.txt
+            cat "$new" | sort | tr -d "\r" > ids_new.txt
+            diff -u ids_old.txt ids_new.txt > diff.txt || true
+
+            added=$(grep '^+CHEBI' diff.txt | sed 's/^+//g') || true
+            removed=$(grep '^-CHEBI' diff.txt | sed 's/^-//g') || true
+
+            count_removed=$(echo "$removed" | grep -c '.' || true)
+            count_added=$(echo "$added" | grep -c '.' || true)
+            total_changed=$((count_added + count_removed))
+
+            total_old=$(wc -l < ids_old.txt | tr -d ' ')
+            if [ "$total_old" -gt 0 ]; then
+              percentage=$(awk -v changed="$total_changed" -v total="$total_old" 'BEGIN { printf "%.2f", (changed / total) * 100 }')
+            else
+              percentage="0.00"
+            fi
+
+            echo "Added id pairs: $count_added"
+            echo "Removed id pairs: $count_removed"
+            echo "Total changed: $total_changed ($percentage%)"
+
+            echo "ADDED=$count_added" >> $GITHUB_ENV
+            echo "REMOVED=$count_removed" >> $GITHUB_ENV
+            echo "COUNT=$total_changed" >> $GITHUB_ENV
+            echo "PERCENTAGE=$percentage" >> $GITHUB_ENV
+          else
+            echo "ADDED=0" >> $GITHUB_ENV
+            echo "REMOVED=0" >> $GITHUB_ENV
+            echo "COUNT=0" >> $GITHUB_ENV
+            echo "PERCENTAGE=0.00" >> $GITHUB_ENV
+          fi
+
+      # ---------------------------------------------------------
       # Upload Artifacts
       # ---------------------------------------------------------
       - name: Upload processed data artifacts
@@ -324,7 +390,7 @@ jobs:
           name: chebi_processed_data
           path: datasources/chebi/recentData/*
 
-# ---------------------------------------------------------
+      # ---------------------------------------------------------
       # Issue Management
       # ---------------------------------------------------------
       - name: Create or update issue on success
@@ -335,6 +401,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE: "ChEBI"
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ADDED: ${{ env.ADDED }}
+          REMOVED: ${{ env.REMOVED }}
+          COUNT: ${{ env.COUNT }}
+          PERCENTAGE: ${{ env.PERCENTAGE }}
         with:
           filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
           update_existing: true
@@ -346,9 +416,13 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           issue-number: ${{ steps.create_issue.outputs.number }}
           body: |
-            Bump issue to notify about the changes in data.
+            📊 **ChEBI Update Statistics (vs Zenodo baseline):**
+            - **Added pairs:** ${{ env.ADDED }}
+            - **Removed pairs:** ${{ env.REMOVED }}
+            - **Total modified pairs:** ${{ env.COUNT }}
+            - **Percentage change:** ${{ env.PERCENTAGE }}%
 
-            📦 **Workflow Artifacts & Run Results:** [View Workflow Run Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            📦 **Workflow Artifacts & Log Output:** [View Run ${{ github.run_id }} Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
       - name: Post issue on failure
         if: failure()
