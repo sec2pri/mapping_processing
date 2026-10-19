@@ -1,9 +1,16 @@
 ---
-title: '{{ env.SOURCE }} mapping update available'
-labels: new release
+title: "ChEBI Dataset Update Report: {{ env.SOURCE }}"
+labels: data-update
 ---
 
-A new processed mapping set is available for {{ env.SOURCE }} release {{ env.RELEASE_NUMBER }}.
+### Summary of Changes
 
-### Workflow Run Details
-[Click here to download run artifacts]({{ env.RUN_URL }})
+A new release of **{{ env.SOURCE }}** has been processed.
+
+- **Added ID Pairs:** {{ env.ADDED }}
+- **Removed ID Pairs:** {{ env.REMOVED }}
+- **Total Changes:** {{ env.COUNT }}
+- **Percentage Difference:** {{ env.PERCENTAGE }}%
+
+---
+[View full workflow run and artifacts]({{ env.RUN_URL }})
