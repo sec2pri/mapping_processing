@@ -24,12 +24,12 @@ final class SourceConfig {
         this.idPrefix = idPrefix;
         this.mappingDate = mappingDate;
 
-        // Format version tag as relXXX (e.g. rel255)
+        // Format version tag (e.g., 255 -> rel255, or rel255 -> rel255)
         String relTag = (version != null && !version.trim().isEmpty())
                 ? (version.startsWith("rel") ? version : "rel" + version)
-                : "rel247";
+                : "rel";
 
-        // Dynamically set mapping_set_id
+        // Dynamically set mapping_set_id (e.g., omicsfixid_chebi_rel255)
         this.mappingSetId = "omicsfixid_" + sourceName.toLowerCase() + "_" + relTag;
 
         // Dynamically format mapping_provider URL
