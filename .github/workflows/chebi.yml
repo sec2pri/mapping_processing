@@ -44,11 +44,11 @@ jobs:
           . datasources/chebi/config
 
           echo "Downloading ChEBI SDF..."
-          wget --fail --tries=5 --timeout=60 "$url" -O "$archive_file"
+          wget --tries=5 --timeout=60 "$url" -O "$archive_file"
           gunzip -f "$archive_file"
 
           echo "Downloading ChEBI Secondary IDs..."
-          wget --fail --tries=5 --timeout=60 "$sec_ids_url" -O "$sec_ids_archive"
+          wget --tries=5 --timeout=60 "$sec_ids_url" -O "$sec_ids_archive"
           gunzip -f "$sec_ids_archive"
 
           if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
