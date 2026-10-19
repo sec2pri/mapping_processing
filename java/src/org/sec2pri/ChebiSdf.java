@@ -69,14 +69,11 @@ public final class ChebiSdf {
         return data;
     }
 
-static void parseSecondaryIds(File file, MappingData data) throws IOException {
+    static void parseSecondaryIds(File file, MappingData data) throws IOException {
         if (file == null || !file.exists()) {
             System.err.println("[WARN] Secondary IDs file not found: " + file);
             return;
         }
-
-        int totalRows = 0;
-        int pairsAdded = 0;
 
         try (BufferedReader in = new BufferedReader(new FileReader(file))) {
             String line;
@@ -88,22 +85,19 @@ static void parseSecondaryIds(File file, MappingData data) throws IOException {
                 if (line.isEmpty() || line.startsWith("#")) continue;
 
                 String[] parts = line.split("\t");
-                totalRows++;
 
-                // Dynamically identify column indices from the header line
                 if (priCol == -1 && secCol == -1) {
                     for (int i = 0; i < parts.length; i++) {
                         String col = parts[i].trim().toUpperCase(Locale.ROOT);
-                        if (col.equals("COMPOUND_ID") || col.equals("PRIMARY_ID") || col.equals("CHEBI_ID")) {
+                        if (col.equals("COMPOUND_ID") || col.equals("PRIMARY_ID") || col.equals("CHEBI_ID") || col.equals("PRI_ID")) {
                             priCol = i;
-                        } else if (col.contains("SECONDARY")) {
+                        } else if (col.contains("SECONDARY") || col.equals("SEC_ID")) {
                             secCol = i;
                         }
                     }
                     if (priCol != -1 && secCol != -1) {
-                        continue; // Skip header line
+                        continue;
                     } else {
-                        // Default index fallback for headerless files
                         priCol = parts.length > 2 ? 1 : 0;
                         secCol = parts.length > 2 ? 2 : 1;
                     }
@@ -111,23 +105,22 @@ static void parseSecondaryIds(File file, MappingData data) throws IOException {
 
                 if (parts.length <= Math.max(priCol, secCol)) continue;
 
-                String priId = parts[priCol].trim();
-                String secId = parts[secCol].trim();
+                String priId = formatId(parts[priCol]);
+                String secId = formatId(parts[secCol]);
 
                 if (!priId.isEmpty() && !secId.isEmpty()) {
                     MappingData.Entity e = data.entity(priId);
                     String label = (e != null) ? e.primaryLabel : "";
                     data.addPair(priId, label, secId, "");
-                    pairsAdded++;
                 }
             }
         }
-        System.out.println("[INFO] Read " + totalRows + " rows from secondary_ids.tsv, recorded " + pairsAdded + " secondary ID pairs.");
     }
 
     private static void recordSdf(Map<String, List<String>> p, MappingData data) {
-        String id = first(p, "CHEBI ID", "ID");
-        if (id.isEmpty()) return;
+        String rawId = first(p, "CHEBI ID", "ID");
+        if (rawId.isEmpty()) return;
+        String id = formatId(rawId);
 
         MappingData.Entity e = data.entity(id);
         String label = first(p, "CHEBI NAME", "NAME");
@@ -137,7 +130,7 @@ static void parseSecondaryIds(File file, MappingData data) throws IOException {
 
         List<String> secIds = values(p, "SECONDARY CHEBI ID", "SECONDARY CHEBI IDS", "SECONDARY ID", "SECONDARY IDS");
         for (String s : secIds) {
-            data.addPair(id, label, s, "");
+            data.addPair(id, label, formatId(s), "");
         }
 
         List<String> synonyms = values(p, "SYNONYM", "SYNONYMS", "IUPAC NAME", "IUPAC NAMES");
@@ -146,6 +139,16 @@ static void parseSecondaryIds(File file, MappingData data) throws IOException {
                 e.addSynonym(s);
             }
         }
+    }
+
+    private static String formatId(String id) {
+        if (id == null) return "";
+        id = id.trim();
+        if (id.isEmpty()) return "";
+        if (!id.toUpperCase(Locale.ROOT).startsWith("CHEBI:")) {
+            return "CHEBI:" + id;
+        }
+        return id;
     }
 
     private static void store(Map<String, List<String>> p, String k, List<String> v) {
