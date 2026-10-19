@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   process_chebi:
@@ -319,3 +320,36 @@ jobs:
           fi
 
           echo "SSSOM check passed."
+
+      # ---------------------------------------------------------
+      # Upload Artifacts
+      # ---------------------------------------------------------
+      - name: Upload processed data artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chebi_processed_data
+          path: datasources/chebi/recentData/*
+
+      # ---------------------------------------------------------
+      # Issue Management
+      # ---------------------------------------------------------
+      - name: Create or update issue on success
+        if: success()
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: "ChEBI"
+        with:
+          filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
+          update_existing: true
+
+      - name: Post issue on failure
+        if: failure()
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: "ChEBI"
+        with:
+          filename: .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+          update_existing: true
