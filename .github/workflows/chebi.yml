@@ -100,7 +100,7 @@ jobs:
           echo "Generated Maven files:"
           ls -lh target/
 
-      # ---------------------------------------------------------
+# ---------------------------------------------------------
       # Process
       # ---------------------------------------------------------
       - name: Process ChEBI
@@ -123,8 +123,9 @@ jobs:
 
           REL="${RELEASE_NUMBER:-$release}"
           REL_DATE="${RELEASE_DATE:-$date}"
+          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/SDF/"
 
-          echo "Running ChEBI preprocessing for release $REL ($REL_DATE)..."
+          echo "Running ChEBI preprocessing for release rel${REL} (${REL_DATE})..."
           java \
             -cp "$jar_file" \
             "$java_class" \
@@ -133,15 +134,7 @@ jobs:
             "$output_dir" \
             "$REL" \
             "$REL_DATE" \
-            "$provider"
-
-          echo ""
-          echo "Generated files:"
-          find "$output_dir" \
-            -maxdepth 1 \
-            -type f \
-            -printf '%f\n' \
-            | sort
+            "$DYNAMIC_PROVIDER"
 
       # ---------------------------------------------------------
       # Check expected output files
