@@ -34,7 +34,30 @@ jobs:
           java-version: '11'
           cache: maven
 
-# ---------------------------------------------------------
+      # ---------------------------------------------------------
+      # Check latest release version
+      # ---------------------------------------------------------
+      - name: Detect latest ChEBI release
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/chebi/config
+
+          echo "Accessing ChEBI archive index..."
+          wget -q http://ftp.ebi.ac.uk/pub/databases/chebi/archive/ -O chebi_index.html
+
+          latest_release=$(tail -n 10 chebi_index.html | grep -oP '(?<=a href="rel)\d+' | tail -n 1 || true)
+          latest_date=$(tail -n 10 chebi_index.html | grep -oP '<td align="right">\K[0-9-]+\s[0-9:]+(?=\s+</td>)' | tail -n 1 | awk '{print $1}' || true)
+
+          REL="${latest_release:-$release}"
+          REL_DATE="${latest_date:-$date}"
+
+          echo "Detected Release: $REL (Date: $REL_DATE)"
+          echo "RELEASE_NUMBER=$REL" >> $GITHUB_ENV
+          echo "RELEASE_DATE=$REL_DATE" >> $GITHUB_ENV
+          rm -f chebi_index.html
+
+      # ---------------------------------------------------------
       # Download ChEBI
       # ---------------------------------------------------------
       - name: Download ChEBI
@@ -43,12 +66,18 @@ jobs:
           set -euo pipefail
           . datasources/chebi/config
 
-          echo "Downloading ChEBI SDF..."
-          wget --tries=5 --timeout=60 "$url" -O "$archive_file"
+          REL="${RELEASE_NUMBER:-$release}"
+          echo "Downloading data for ChEBI Release: $REL"
+
+          sdf_url="http://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/SDF/chebi_3_stars.sdf.gz"
+          sec_url="http://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/flat_files/secondary_ids.tsv.gz"
+
+          echo "Downloading SDF: $sdf_url"
+          wget --tries=5 --timeout=60 "$sdf_url" -O "$archive_file"
           gunzip -f "$archive_file"
 
-          echo "Downloading ChEBI Secondary IDs..."
-          wget --tries=5 --timeout=60 "$sec_ids_url" -O "$sec_ids_archive"
+          echo "Downloading Secondary IDs: $sec_url"
+          wget --tries=5 --timeout=60 "$sec_url" -O "$sec_ids_archive"
           gunzip -f "$sec_ids_archive"
 
           if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
@@ -91,15 +120,18 @@ jobs:
           rm -rf "$output_dir"
           mkdir -p "$output_dir"
 
-          echo "Running ChEBI preprocessing..."
+          REL="${RELEASE_NUMBER:-$release}"
+          REL_DATE="${RELEASE_DATE:-$date}"
+
+          echo "Running ChEBI preprocessing for release $REL ($REL_DATE)..."
           java \
             -cp "$jar_file" \
             "$java_class" \
             "$input_file" \
             "$sec_ids_file" \
             "$output_dir" \
-            "$release" \
-            "$date" \
+            "$REL" \
+            "$REL_DATE" \
             "$provider"
 
           echo ""
