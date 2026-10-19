@@ -331,18 +331,31 @@ jobs:
           name: chebi_processed_data
           path: datasources/chebi/recentData/*
 
-      # ---------------------------------------------------------
+# ---------------------------------------------------------
       # Issue Management
       # ---------------------------------------------------------
       - name: Create or update issue on success
         if: success()
+        id: create_issue
         uses: JasonEtco/create-an-issue@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE: "ChEBI"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         with:
           filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
           update_existing: true
+
+      - name: Bump issue with comment
+        if: success() && env.COUNT != 0
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          issue-number: ${{ steps.create_issue.outputs.number }}
+          body: |
+            Bump issue to notify about the changes in data.
+
+            📦 **Workflow Artifacts & Run Results:** [View Workflow Run Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
       - name: Post issue on failure
         if: failure()
@@ -350,6 +363,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE: "ChEBI"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         with:
           filename: .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
           update_existing: true
