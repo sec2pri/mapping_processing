@@ -34,7 +34,7 @@ jobs:
           java-version: '11'
           cache: maven
 
-      # ---------------------------------------------------------
+# ---------------------------------------------------------
       # Download ChEBI
       # ---------------------------------------------------------
       - name: Download ChEBI
@@ -43,37 +43,19 @@ jobs:
           set -euo pipefail
           . datasources/chebi/config
 
-          echo "ChEBI release: ${release:-unknown}"
-          echo "Release date: ${date:-unknown}"
-          echo "SDF URL: $url"
-          echo "Secondary IDs URL: $sec_ids_url"
-
-          wget \
-            --tries=5 \
-            --timeout=60 \
-            "$url" \
-            -O "$archive_file"
-
-          wget \
-            --tries=5 \
-            --timeout=60 \
-            "$sec_ids_url" \
-            -O "$sec_ids_archive"
-
+          echo "Downloading ChEBI SDF..."
+          wget --fail --tries=5 --timeout=60 "$url" -O "$archive_file"
           gunzip -f "$archive_file"
+
+          echo "Downloading ChEBI Secondary IDs..."
+          wget --fail --tries=5 --timeout=60 "$sec_ids_url" -O "$sec_ids_archive"
           gunzip -f "$sec_ids_archive"
 
-          if [ ! -s "$input_file" ]; then
-            echo "ERROR: ChEBI SDF file was not created after decompression."
+          if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
+            echo "ERROR: Downloaded target files are missing or empty."
             exit 1
           fi
 
-          if [ ! -s "$sec_ids_file" ]; then
-            echo "ERROR: ChEBI secondary IDs file was not created after decompression."
-            exit 1
-          fi
-
-          echo "Downloaded files:"
           ls -lh "$input_file" "$sec_ids_file"
 
       # ---------------------------------------------------------
