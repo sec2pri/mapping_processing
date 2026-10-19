@@ -69,7 +69,7 @@ final class OutputWriter {
         }
     }
 
-    private static void writeSssom(MappingData data, SourceConfig config, File file) throws IOException {
+private static void writeSssom(MappingData data, SourceConfig config, File file) throws IOException {
         Map<String, Integer> objectsPerSubject = data.objectsPerSubject();
         Map<String, Integer> subjectsPerObject = data.subjectsPerObject();
         try (BufferedWriter out = writer(file)) {
@@ -99,8 +99,12 @@ final class OutputWriter {
                 }
                 String predicate = ("1:n".equals(cardinality) || "n:n".equals(cardinality) || "1:0".equals(cardinality))
                         ? "oboInOwl:consider" : "IAO:0100001";
+
+                MappingData.Entity entity = data.entity(pair.primaryId);
+                String objLabel = (entity != null && !entity.primaryLabel.isEmpty()) ? entity.primaryLabel : pair.primaryLabel;
+
                 row(out, config.curie(pair.secondaryId), pair.secondaryLabel, predicate,
-                        pair.withdrawn() ? "" : config.curie(pair.primaryId), pair.primaryLabel, cardinality);
+                        pair.withdrawn() ? "" : config.curie(pair.primaryId), objLabel, cardinality);
             }
         }
     }
