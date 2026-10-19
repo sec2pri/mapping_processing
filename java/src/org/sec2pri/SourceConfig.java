@@ -31,7 +31,12 @@ final class SourceConfig {
             this.mappingProvider = mappingProvider;
         }
 
-        this.mappingSetId = "omicsfixid_" + sourceName.toLowerCase() + "_01";
+        // Dynamically set mapping_set_id using release version (e.g. omicsfixid_chebi_rel255)
+        String relTag = (version != null && !version.isEmpty())
+                ? (version.startsWith("rel") ? version : "rel" + version)
+                : "01";
+        this.mappingSetId = "omicsfixid_" + sourceName.toLowerCase() + "_" + relTag;
+
         this.mappingSetDescription = "Secondary to primary ID mappings for " + sourceName + ", generated for the omicsFixID project.";
         this.comment = "Secondary identifiers are mapped to current primary identifiers.";
         this.license = "https://creativecommons.org/publicdomain/zero/1.0/";
