@@ -17,13 +17,20 @@ final class SourceConfig {
     final Map<String, String> curieMap = new LinkedHashMap<>();
 
     SourceConfig(String sourceName, String systemCode, String version, String idPrefix,
-            String mappingDate, String mappingProvider) {
+                String mappingDate, String mappingProvider) {
         this.sourceName = sourceName;
         this.systemCode = systemCode;
         this.version = version;
         this.idPrefix = idPrefix;
         this.mappingDate = mappingDate;
-        this.mappingProvider = mappingProvider;
+
+        // Auto-update rel<number> in provider URL using current version argument
+        if (mappingProvider != null && version != null && !version.isEmpty()) {
+            this.mappingProvider = mappingProvider.replaceAll("rel\\d+", "rel" + version);
+        } else {
+            this.mappingProvider = mappingProvider;
+        }
+
         this.mappingSetId = "omicsfixid_" + sourceName.toLowerCase() + "_01";
         this.mappingSetDescription = "Secondary to primary ID mappings for " + sourceName + ", generated for the omicsFixID project.";
         this.comment = "Secondary identifiers are mapped to current primary identifiers.";
