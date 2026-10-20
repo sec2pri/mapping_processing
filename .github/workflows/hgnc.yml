@@ -36,7 +36,7 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Detect latest release version from genenames.org archive
+      # Detect latest release version via GCS API
       # ---------------------------------------------------------
       - name: Detect latest HGNC release
         shell: bash
@@ -45,15 +45,16 @@ jobs:
           chmod +x datasources/hgnc/config || true
           . datasources/hgnc/config || true
 
-          index_url="https://www.genenames.org/download/archive/quarterly/tsv/"
-          echo "Accessing HGNC archive index at ${index_url}..."
-          curl -sSL "$index_url" -o hgnc_index.html
+          gcs_api_url="https://storage.googleapis.com/storage/v1/b/public-download-files/o?prefix=hgnc/archive/archive/quarterly/tsv/"
+
+          echo "Querying HGNC archive index via Google Cloud Storage API..."
+          curl -sSL "$gcs_api_url" -o gcs_listing.json
 
           # Extract latest complete dataset filename (matches .txt or .tsv)
-          complete_file=$(grep -oP 'hgnc_complete_set_\d{4}-\d{2}-\d{2}\.(txt|tsv)' hgnc_index.html | sort -V | tail -n 1)
+          complete_file=$(grep -oP 'hgnc_complete_set_\d{4}-\d{2}-\d{2}\.(txt|tsv)' gcs_listing.json | sort -V | tail -n 1)
 
           if [ -z "$complete_file" ]; then
-            echo "ERROR: Failed to locate hgnc_complete_set file in archive index."
+            echo "ERROR: Failed to locate hgnc_complete_set file in GCS archive listing."
             exit 1
           fi
 
@@ -61,9 +62,9 @@ jobs:
           rel_date=$(echo "$complete_file" | grep -oP '\d{4}-\d{2}-\d{2}')
 
           # Match corresponding withdrawn file for same date or fall back to latest withdrawn file
-          withdrawn_file=$(grep -oP "withdrawn_${rel_date}\.(txt|tsv)" hgnc_index.html | sort -V | tail -n 1 || true)
+          withdrawn_file=$(grep -oP "withdrawn_${rel_date}\.(txt|tsv)" gcs_listing.json | sort -V | tail -n 1 || true)
           if [ -z "$withdrawn_file" ]; then
-            withdrawn_file=$(grep -oP 'withdrawn_\d{4}-\d{2}-\d{2}\.(txt|tsv)' hgnc_index.html | sort -V | tail -n 1)
+            withdrawn_file=$(grep -oP 'withdrawn_\d{4}-\d{2}-\d{2}\.(txt|tsv)' gcs_listing.json | sort -V | tail -n 1)
           fi
 
           echo "Detected Complete File:  $complete_file"
@@ -74,7 +75,7 @@ jobs:
           echo "WITHDRAWN_FILE=$withdrawn_file" >> $GITHUB_ENV
           echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
           echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
-          rm -f hgnc_index.html
+          rm -f gcs_listing.json
 
       # ---------------------------------------------------------
       # Download HGNC Datasets from Google Cloud Storage
