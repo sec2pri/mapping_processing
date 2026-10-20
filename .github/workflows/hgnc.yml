@@ -36,7 +36,7 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Check latest release version
+      # Detect latest release version from archive index
       # ---------------------------------------------------------
       - name: Detect latest HGNC release
         shell: bash
@@ -45,16 +45,34 @@ jobs:
           chmod +x datasources/hgnc/config || true
           . datasources/hgnc/config || true
 
-          CURRENT_DATE=$(date +'%Y-%m-%d')
-          REL="${release:-$CURRENT_DATE}"
-          REL_DATE="${date:-$CURRENT_DATE}"
+          archive_index_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive/"
+          echo "Accessing HGNC archive index at ${archive_index_url}..."
+          wget -q "$archive_index_url" -O hgnc_index.html
 
-          echo "Detected Release Date: $REL ($REL_DATE)"
-          echo "RELEASE_NUMBER=$REL" >> $GITHUB_ENV
-          echo "RELEASE_DATE=$REL_DATE" >> $GITHUB_ENV
+          # Extract latest complete dataset filename (matches .txt or .tsv)
+          complete_file=$(grep -oP 'hgnc_complete_set_\d{4}-\d{2}-\d{2}\.(txt|tsv)' hgnc_index.html | sort -V | tail -n 1)
+
+          # Extract date stamp from filename (e.g., 2026-10-06)
+          rel_date=$(echo "$complete_file" | grep -oP '\d{4}-\d{2}-\d{2}')
+
+          # Match corresponding withdrawn file for same date or fall back to latest withdrawn file
+          withdrawn_file=$(grep -oP "withdrawn_${rel_date}\.(txt|tsv)" hgnc_index.html | sort -V | tail -n 1 || true)
+          if [ -z "$withdrawn_file" ]; then
+            withdrawn_file=$(grep -oP 'withdrawn_\d{4}-\d{2}-\d{2}\.(txt|tsv)' hgnc_index.html | sort -V | tail -n 1)
+          fi
+
+          echo "Detected Complete File:  $complete_file"
+          echo "Detected Withdrawn File: $withdrawn_file"
+          echo "Detected Release Date:   $rel_date"
+
+          echo "COMPLETE_FILE=$complete_file" >> $GITHUB_ENV
+          echo "WITHDRAWN_FILE=$withdrawn_file" >> $GITHUB_ENV
+          echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
+          echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
+          rm -f hgnc_index.html
 
       # ---------------------------------------------------------
-      # Download HGNC
+      # Download HGNC Datasets
       # ---------------------------------------------------------
       - name: Download HGNC
         shell: bash
@@ -64,8 +82,9 @@ jobs:
 
           mkdir -p datasources/hgnc/data
 
-          complete_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/hgnc_complete_set.txt"
-          withdrawn_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/withdrawn.txt"
+          archive_base="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive"
+          complete_url="${archive_base}/${COMPLETE_FILE}"
+          withdrawn_url="${archive_base}/${WITHDRAWN_FILE}"
 
           echo "Downloading complete dataset: $complete_url"
           wget --tries=5 --timeout=60 "$complete_url" -O "$input_file"
@@ -115,7 +134,7 @@ jobs:
 
           REL="${RELEASE_NUMBER:-$(date +'%Y-%m-%d')}"
           REL_DATE="${RELEASE_DATE:-$(date +'%Y-%m-%d')}"
-          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/"
+          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive/"
           SYS_CODE="${system_code:-H}"
           CLASS_NAME="${java_class:-org.sec2pri.HgncTxt}"
 
