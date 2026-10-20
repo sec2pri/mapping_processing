@@ -330,8 +330,8 @@ jobs:
           set -euo pipefail
           chmod +x datasources/chebi/config
           . datasources/chebi/config
-          old="datasources/chebi/data/$to_check_from_zenodo"
-          new="datasources/chebi/recentData/$to_check_from_zenodo"
+          old="datasources/chebi/data/$comparison_file"
+          new="datasources/chebi/recentData/$comparison_file"
 
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
           CHEBI_ID=$(awk -F '\t' '$1 == "ChEBI" {print $10}' datasources.tsv)
