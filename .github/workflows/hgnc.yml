@@ -1,59 +1,272 @@
-name: Build HGNC mappings
-on: {workflow_dispatch: {}}
-permissions: {contents: read}
+name: Check and test HGNC updates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/hgnc.yml'
+      - 'java/src/org/sec2pri/**'
+      - 'datasources/hgnc/config'
+  schedule:
+    - cron: '0 0 1,15 * *'
+
+permissions:
+  contents: read
+  issues: write
+
 jobs:
-  build:
+  process_hgnc:
+    name: Process HGNC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with: {distribution: temurin, java-version: '11', cache: maven}
-      - name: Download
-        shell: bash
-        run: |
-          set -euo pipefail; . datasources/hgnc/config
-          [[ "$withdrawn_url" != SET_* && "$complete_url" != SET_* ]] || { echo 'Set HGNC URLs first'; exit 1; }
-          wget --tries=5 "$withdrawn_url" -O "$withdrawn_file"
-          wget --tries=5 "$complete_url" -O "$complete_file"
-      - name: Build
-        working-directory: java
-        run: mvn -B clean package assembly:single
-      - name: Process
+      # ---------------------------------------------------------
+      # Checkout
+      # ---------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ---------------------------------------------------------
+      # Java setup
+      # ---------------------------------------------------------
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+          cache: maven
+
+      # ---------------------------------------------------------
+      # Detect / Format Version & Date
+      # ---------------------------------------------------------
+      - name: Detect HGNC release information
         shell: bash
         run: |
           set -euo pipefail
+          chmod +x datasources/hgnc/config || true
+          . datasources/hgnc/config || true
 
-          . datasources/chebi/config
+          CURRENT_DATE=$(date +'%Y-%m-%d')
+          REL="${release:-$CURRENT_DATE}"
+          REL_DATE="${date:-$CURRENT_DATE}"
 
-          out="datasources/chebi/recentData"
+          echo "Detected Release/Date: $REL ($REL_DATE)"
+          echo "RELEASE_NUMBER=$REL" >> $GITHUB_ENV
+          echo "RELEASE_DATE=$REL_DATE" >> $GITHUB_ENV
 
-          rm -rf "$out"
-          mkdir -p "$out"
+      # ---------------------------------------------------------
+      # Download HGNC Datasets
+      # ---------------------------------------------------------
+      - name: Download HGNC Data
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/hgnc/config
 
-          echo "Running ChEBI preprocessing..."
+          mkdir -p datasources/hgnc/data
 
+          complete_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/hgnc_complete_set.txt"
+          withdrawn_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/withdrawn.txt"
+
+          echo "Downloading complete dataset: $complete_url"
+          wget --tries=5 --timeout=60 "$complete_url" -O "$input_file"
+
+          echo "Downloading withdrawn dataset: $withdrawn_url"
+          wget --tries=5 --timeout=60 "$withdrawn_url" -O "$sec_ids_file"
+
+          if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
+            echo "ERROR: Downloaded target files are missing or empty."
+            exit 1
+          fi
+
+          ls -lh "$input_file" "$sec_ids_file"
+
+      # ---------------------------------------------------------
+      # Build Java
+      # ---------------------------------------------------------
+      - name: Build Java
+        shell: bash
+        working-directory: java
+        run: |
+          set -euo pipefail
+          mvn -B clean package assembly:single
+          echo "Generated Maven files:"
+          ls -lh target/
+
+      # ---------------------------------------------------------
+      # Process HGNC
+      # ---------------------------------------------------------
+      - name: Process HGNC
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/hgnc/config
+
+          output_dir="datasources/hgnc/recentData"
+          jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
+
+          if [ ! -s "$jar_file" ]; then
+            echo "ERROR: Java JAR not found: $jar_file"
+            exit 1
+          fi
+
+          rm -rf "$output_dir"
+          mkdir -p "$output_dir"
+
+          REL="${RELEASE_NUMBER:-$(date +'%Y-%m-%d')}"
+          REL_DATE="${RELEASE_DATE:-$(date +'%Y-%m-%d')}"
+          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/"
+          SYS_CODE="${system_code:-H}"
+
+          echo "Running HGNC preprocessing for release ${REL} (${REL_DATE})..."
           java \
-            -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
-            "$java_class" \
+            -cp "$jar_file" \
+            org.sec2pri.HgncTxt \
+            "$sec_ids_file" \
             "$input_file" \
-            "$out" \
-            "$release" \
-            "$date" \
-            "$provider"
+            "$output_dir" \
+            "$REL" \
+            "$REL_DATE" \
+            "$DYNAMIC_PROVIDER" \
+            "$SYS_CODE"
 
-          echo "Generated outputs:"
-          find "$out" -maxdepth 1 -type f -printf '%f\n' | sort
+          echo ""
+          echo "Generated files:"
+          find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
 
-          echo "Validating outputs..."
+      # ---------------------------------------------------------
+      # Check expected output files
+      # ---------------------------------------------------------
+      - name: Check output files
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hgnc/recentData"
+          primary="$output_dir/HGNC_priIDs.tsv"
+          mappings="$output_dir/HGNC_secID2priID.tsv"
+          synonyms="$output_dir/HGNC_name2synonym.tsv"
+          sssom="$output_dir/HGNC_secID2priID.sssom.tsv"
+          bridge="$output_dir/HGNC_secID2priID.bridge"
 
-          bash scripts/validate_outputs.sh \
-            "$source" \
-            "$out"
+          required_files=("$primary" "$mappings" "$synonyms" "$sssom" "$bridge")
 
-          echo "Comparing mappings..."
+          for file in "${required_files[@]}"; do
+            if [ ! -s "$file" ]; then
+              echo "ERROR: Missing or empty output: $file"
+              exit 1
+            fi
+            echo "OK: $file"
+          done
 
-          bash scripts/compare_mapping.sh \
-            "datasources/chebi/data/$comparison_file" \
-            "$out/$comparison_file"
-      - uses: actions/upload-artifact@v4
-        with: {name: hgnc_processed, path: 'datasources/hgnc/recentData/', if-no-files-found: error}
+      # ---------------------------------------------------------
+      # RegEx and Diff test vs Zenodo Baseline
+      # ---------------------------------------------------------
+      - name: RegEx and Diff test
+        run: |
+          set -euo pipefail
+          chmod +x datasources/hgnc/config || true
+          . datasources/hgnc/config || true
+
+          target_file="${to_check_from_zenodo:-HGNC_secID2priID.tsv}"
+          old="datasources/hgnc/data/$target_file"
+          new="datasources/hgnc/recentData/$target_file"
+
+          wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
+          HGNC_ID=$(awk -F '\t' '$1 == "HGNC" {print $10}' datasources.tsv)
+
+          awk -F '\t' '{print $1}' "$new" > column1.txt
+
+          if grep -q -v -E "$HGNC_ID" column1.txt; then
+            echo "Error: At least one line in primary column does not match pattern ($HGNC_ID)."
+            exit 1
+          else
+            echo "All lines in primary column match pattern ($HGNC_ID)."
+          fi
+
+          if [ -f "$old" ] && [ -s "$old" ]; then
+            cat "$old" | sort | tr -d "\r" > ids_old.txt
+            cat "$new" | sort | tr -d "\r" > ids_new.txt
+            diff -u ids_old.txt ids_new.txt > diff.txt || true
+
+            added=$(grep '^+HGNC' diff.txt | sed 's/^+//g') || true
+            removed=$(grep '^-HGNC' diff.txt | sed 's/^-//g') || true
+
+            count_removed=$(echo "$removed" | grep -c '.' || true)
+            count_added=$(echo "$added" | grep -c '.' || true)
+            total_changed=$((count_added + count_removed))
+
+            total_old=$(wc -l < ids_old.txt | tr -d ' ')
+            if [ "$total_old" -gt 0 ]; then
+              percentage=$(awk -v changed="$total_changed" -v total="$total_old" 'BEGIN { printf "%.2f", (changed / total) * 100 }')
+            else
+              percentage="0.00"
+            fi
+
+            echo "Added id pairs: $count_added"
+            echo "Removed id pairs: $count_removed"
+            echo "Total changed: $total_changed ($percentage%)"
+
+            echo "ADDED=$count_added" >> $GITHUB_ENV
+            echo "REMOVED=$count_removed" >> $GITHUB_ENV
+            echo "COUNT=$total_changed" >> $GITHUB_ENV
+            echo "PERCENTAGE=$percentage" >> $GITHUB_ENV
+          else
+            echo "ADDED=0" >> $GITHUB_ENV
+            echo "REMOVED=0" >> $GITHUB_ENV
+            echo "COUNT=0" >> $GITHUB_ENV
+            echo "PERCENTAGE=0.00" >> $GITHUB_ENV
+          fi
+
+      # ---------------------------------------------------------
+      # Upload Artifacts
+      # ---------------------------------------------------------
+      - name: Upload processed data artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hgnc_processed_data
+          path: datasources/hgnc/recentData/*
+
+      # ---------------------------------------------------------
+      # Issue Management
+      # ---------------------------------------------------------
+      - name: Create or update issue on success
+        if: success()
+        id: create_issue
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: "HGNC"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ADDED: ${{ env.ADDED }}
+          REMOVED: ${{ env.REMOVED }}
+          COUNT: ${{ env.COUNT }}
+          PERCENTAGE: ${{ env.PERCENTAGE }}
+        with:
+          filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
+          update_existing: true
+
+      - name: Bump issue with comment
+        if: success() && env.COUNT != 0
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          issue-number: ${{ steps.create_issue.outputs.number }}
+          body: |
+            📊 **HGNC Update Statistics (vs Zenodo baseline):**
+            - **Added pairs:** ${{ env.ADDED }}
+            - **Removed pairs:** ${{ env.REMOVED }}
+            - **Total modified pairs:** ${{ env.COUNT }}
+            - **Percentage change:** ${{ env.PERCENTAGE }}%
+
+            📦 **Workflow Artifacts & Log Output:** [View Run ${{ github.run_id }} Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+      - name: Post issue on failure
+        if: failure()
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: "HGNC"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        with:
+          filename: .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+          update_existing: true
