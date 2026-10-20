@@ -36,9 +36,9 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Detect / Format Version & Date
+      # Check latest release version
       # ---------------------------------------------------------
-      - name: Detect HGNC release information
+      - name: Detect latest HGNC release
         shell: bash
         run: |
           set -euo pipefail
@@ -49,14 +49,14 @@ jobs:
           REL="${release:-$CURRENT_DATE}"
           REL_DATE="${date:-$CURRENT_DATE}"
 
-          echo "Detected Release/Date: $REL ($REL_DATE)"
+          echo "Detected Release Date: $REL ($REL_DATE)"
           echo "RELEASE_NUMBER=$REL" >> $GITHUB_ENV
           echo "RELEASE_DATE=$REL_DATE" >> $GITHUB_ENV
 
       # ---------------------------------------------------------
-      # Download HGNC Datasets
+      # Download HGNC
       # ---------------------------------------------------------
-      - name: Download HGNC Data
+      - name: Download HGNC
         shell: bash
         run: |
           set -euo pipefail
@@ -81,7 +81,7 @@ jobs:
           ls -lh "$input_file" "$sec_ids_file"
 
       # ---------------------------------------------------------
-      # Build Java
+      # Build
       # ---------------------------------------------------------
       - name: Build Java
         shell: bash
@@ -93,7 +93,7 @@ jobs:
           ls -lh target/
 
       # ---------------------------------------------------------
-      # Process HGNC
+      # Process
       # ---------------------------------------------------------
       - name: Process HGNC
         shell: bash
@@ -105,7 +105,8 @@ jobs:
           jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
 
           if [ ! -s "$jar_file" ]; then
-            echo "ERROR: Java JAR not found: $jar_file"
+            echo "ERROR: Java JAR not found:"
+            echo "$jar_file"
             exit 1
           fi
 
@@ -116,11 +117,12 @@ jobs:
           REL_DATE="${RELEASE_DATE:-$(date +'%Y-%m-%d')}"
           DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/tsv/"
           SYS_CODE="${system_code:-H}"
+          CLASS_NAME="${java_class:-org.sec2pri.HgncTxt}"
 
           echo "Running HGNC preprocessing for release ${REL} (${REL_DATE})..."
           java \
             -cp "$jar_file" \
-            org.sec2pri.HgncTxt \
+            "$CLASS_NAME" \
             "$sec_ids_file" \
             "$input_file" \
             "$output_dir" \
@@ -131,7 +133,11 @@ jobs:
 
           echo ""
           echo "Generated files:"
-          find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
+          find "$output_dir" \
+            -maxdepth 1 \
+            -type f \
+            -printf '%f\n' \
+            | sort
 
       # ---------------------------------------------------------
       # Check expected output files
@@ -147,15 +153,169 @@ jobs:
           sssom="$output_dir/HGNC_secID2priID.sssom.tsv"
           bridge="$output_dir/HGNC_secID2priID.bridge"
 
-          required_files=("$primary" "$mappings" "$synonyms" "$sssom" "$bridge")
+          required_files=(
+            "$primary"
+            "$mappings"
+            "$synonyms"
+            "$sssom"
+            "$bridge"
+          )
 
           for file in "${required_files[@]}"; do
             if [ ! -s "$file" ]; then
-              echo "ERROR: Missing or empty output: $file"
+              echo "ERROR: Missing or empty output:"
+              echo "$file"
               exit 1
             fi
             echo "OK: $file"
           done
+
+      # ---------------------------------------------------------
+      # Check normal TSV structure
+      # ---------------------------------------------------------
+      - name: Check TSV headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hgnc/recentData"
+
+          primary_header=$(head -n 1 "$output_dir/HGNC_priIDs.tsv" | tr -d '\r')
+          mapping_header=$(head -n 1 "$output_dir/HGNC_secID2priID.tsv" | tr -d '\r')
+          synonym_header=$(head -n 1 "$output_dir/HGNC_name2synonym.tsv" | tr -d '\r')
+
+          expected_mapping_header=$(printf 'primaryID\tsecondaryID')
+          expected_synonym_header=$(printf 'primaryID\tname\tsynonym')
+
+          if [ "$primary_header" != "primaryID" ]; then
+            echo "ERROR: Unexpected HGNC_priIDs.tsv header:"
+            printf '%s\n' "$primary_header"
+            exit 1
+          fi
+
+          if [ "$mapping_header" != "$expected_mapping_header" ]; then
+            echo "ERROR: Unexpected HGNC_secID2priID.tsv header:"
+            printf '%s\n' "$mapping_header"
+            exit 1
+          fi
+
+          if [ "$synonym_header" != "$expected_synonym_header" ]; then
+            echo "ERROR: Unexpected HGNC_name2synonym.tsv header:"
+            printf '%s\n' "$synonym_header"
+            exit 1
+          fi
+
+          echo "All TSV headers are correct."
+
+      # ---------------------------------------------------------
+      # Basic QC
+      # ---------------------------------------------------------
+      - name: Check output counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hgnc/recentData"
+
+          primary_count=$(tail -n +2 "$output_dir/HGNC_priIDs.tsv" | wc -l | tr -d ' ')
+          mapping_count=$(tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | wc -l | tr -d ' ')
+          synonym_count=$(tail -n +2 "$output_dir/HGNC_name2synonym.tsv" | wc -l | tr -d ' ')
+
+          echo "======================================"
+          echo "HGNC output"
+          echo "======================================"
+          echo "Primary IDs:            $primary_count"
+          echo "Secondary ID mappings:  $mapping_count"
+          echo "Name/synonym mappings:  $synonym_count"
+          echo "======================================"
+
+          if [ "$primary_count" -eq 0 ]; then
+            echo "ERROR: No primary IDs were generated."
+            exit 1
+          fi
+
+          if [ "$mapping_count" -eq 0 ]; then
+            echo "ERROR: No secondary-to-primary mappings were generated."
+            exit 1
+          fi
+
+          if [ "$synonym_count" -eq 0 ]; then
+            echo "ERROR: No name/synonym mappings were generated."
+            exit 1
+          fi
+
+      # ---------------------------------------------------------
+      # Identifier QC
+      # ---------------------------------------------------------
+      - name: Check HGNC identifiers
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hgnc/recentData"
+          pattern='^HGNC:[0-9]+$'
+
+          tail -n +2 "$output_dir/HGNC_priIDs.tsv" | cut -f1 | tr -d '\r' > primary_ids.txt
+          tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f1 | tr -d '\r' > mapping_primary_ids.txt
+          tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f2 | tr -d '\r' > secondary_ids.txt
+
+          if grep -nvE "$pattern" primary_ids.txt > invalid_primary.txt; then
+            echo "ERROR: Invalid primary HGNC IDs:"
+            head -n 50 invalid_primary.txt
+            exit 1
+          fi
+
+          if grep -nvE "$pattern" mapping_primary_ids.txt > invalid_mapping_primary.txt; then
+            echo "ERROR: Invalid mapping primary IDs:"
+            head -n 50 invalid_mapping_primary.txt
+            exit 1
+          fi
+
+          if grep -nvE "$pattern" secondary_ids.txt > invalid_secondary.txt; then
+            echo "ERROR: Invalid secondary HGNC IDs:"
+            head -n 50 invalid_secondary.txt
+            exit 1
+          fi
+
+          echo "All HGNC IDs have the expected format."
+
+      # ---------------------------------------------------------
+      # Cross-check primary IDs
+      # ---------------------------------------------------------
+      - name: Check mapping consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hgnc/recentData"
+
+          tail -n +2 "$output_dir/HGNC_priIDs.tsv" | cut -f1 | tr -d '\r' | sort -u > all_primary_ids.txt
+          tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f1 | tr -d '\r' | sort -u > mapped_primary_ids.txt
+
+          comm -23 mapped_primary_ids.txt all_primary_ids.txt > missing_primary_ids.txt
+
+          if [ -s missing_primary_ids.txt ]; then
+            echo "ERROR:"
+            echo "Mapped primary IDs are missing from HGNC_priIDs.tsv:"
+            head -n 50 missing_primary_ids.txt
+            exit 1
+          fi
+
+          echo "Mapping consistency check passed."
+
+      # ---------------------------------------------------------
+      # Check SSSOM
+      # ---------------------------------------------------------
+      - name: Check SSSOM output
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hgnc/recentData"
+          sssom="$output_dir/HGNC_secID2priID.sssom.tsv"
+
+          if [ ! -s "$sssom" ]; then
+            echo "ERROR: SSSOM file is missing or empty:"
+            echo "$sssom"
+            exit 1
+          fi
+
+          echo "SSSOM check passed."
 
       # ---------------------------------------------------------
       # RegEx and Diff test vs Zenodo Baseline
@@ -166,7 +326,7 @@ jobs:
           chmod +x datasources/hgnc/config || true
           . datasources/hgnc/config || true
 
-          target_file="${to_check_from_zenodo:-HGNC_secID2priID.tsv}"
+          target_file="${to_check_from_zenodo:-${comparison_file:-HGNC_secID2priID.tsv}}"
           old="datasources/hgnc/data/$target_file"
           new="datasources/hgnc/recentData/$target_file"
 
@@ -174,6 +334,7 @@ jobs:
           HGNC_ID=$(awk -F '\t' '$1 == "HGNC" {print $10}' datasources.tsv)
 
           awk -F '\t' '{print $1}' "$new" > column1.txt
+          awk -F '\t' '{print $2}' "$new" > column2.txt
 
           if grep -q -v -E "$HGNC_ID" column1.txt; then
             echo "Error: At least one line in primary column does not match pattern ($HGNC_ID)."
@@ -252,7 +413,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           issue-number: ${{ steps.create_issue.outputs.number }}
           body: |
-            📊 **HGNC Update Statistics (vs Zenodo baseline):**
+            📊 **${{ env.SOURCE }} Update Statistics (vs Zenodo baseline):**
             - **Added pairs:** ${{ env.ADDED }}
             - **Removed pairs:** ${{ env.REMOVED }}
             - **Total modified pairs:** ${{ env.COUNT }}
