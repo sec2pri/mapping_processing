@@ -36,7 +36,7 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Detect latest release version from archive index
+      # Detect latest release version from genenames.org archive
       # ---------------------------------------------------------
       - name: Detect latest HGNC release
         shell: bash
@@ -45,14 +45,9 @@ jobs:
           chmod +x datasources/hgnc/config || true
           . datasources/hgnc/config || true
 
-          ebi_index_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive/"
-          primary_index_url="https://ftp.genenames.org/pub/databases/genenames/hgnc/archive/"
-
-          echo "Fetching HGNC archive index..."
-          if ! curl -sSL --fail "$ebi_index_url" -o hgnc_index.html; then
-            echo "EBI index lookup failed, falling back to genenames.org..."
-            curl -sSL --fail "$primary_index_url" -o hgnc_index.html
-          fi
+          index_url="https://www.genenames.org/download/archive/quarterly/tsv/"
+          echo "Accessing HGNC archive index at ${index_url}..."
+          curl -sSL "$index_url" -o hgnc_index.html
 
           # Extract latest complete dataset filename (matches .txt or .tsv)
           complete_file=$(grep -oP 'hgnc_complete_set_\d{4}-\d{2}-\d{2}\.(txt|tsv)' hgnc_index.html | sort -V | tail -n 1)
@@ -82,7 +77,7 @@ jobs:
           rm -f hgnc_index.html
 
       # ---------------------------------------------------------
-      # Download HGNC Datasets
+      # Download HGNC Datasets from Google Cloud Storage
       # ---------------------------------------------------------
       - name: Download HGNC
         shell: bash
@@ -92,16 +87,13 @@ jobs:
 
           mkdir -p datasources/hgnc/data
 
-          ebi_base="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive"
-          genenames_base="https://ftp.genenames.org/pub/databases/genenames/hgnc/archive"
+          storage_base="https://storage.googleapis.com/public-download-files/hgnc/archive/archive/quarterly/tsv"
 
           echo "Downloading complete dataset (${COMPLETE_FILE})..."
-          curl -sSL --fail "${ebi_base}/${COMPLETE_FILE}" -o "$input_file" || \
-          curl -sSL --fail "${genenames_base}/${COMPLETE_FILE}" -o "$input_file"
+          curl -sSL --fail "${storage_base}/${COMPLETE_FILE}" -o "$input_file"
 
           echo "Downloading withdrawn dataset (${WITHDRAWN_FILE})..."
-          curl -sSL --fail "${ebi_base}/${WITHDRAWN_FILE}" -o "$sec_ids_file" || \
-          curl -sSL --fail "${genenames_base}/${WITHDRAWN_FILE}" -o "$sec_ids_file"
+          curl -sSL --fail "${storage_base}/${WITHDRAWN_FILE}" -o "$sec_ids_file"
 
           if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
             echo "ERROR: Downloaded target files are missing or empty."
@@ -145,7 +137,7 @@ jobs:
 
           REL="${RELEASE_NUMBER:-$(date +'%Y-%m-%d')}"
           REL_DATE="${RELEASE_DATE:-$(date +'%Y-%m-%d')}"
-          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive/"
+          DYNAMIC_PROVIDER="https://www.genenames.org/download/archive/quarterly/tsv/"
           SYS_CODE="${system_code:-H}"
           CLASS_NAME="${java_class:-org.sec2pri.HgncTxt}"
 
