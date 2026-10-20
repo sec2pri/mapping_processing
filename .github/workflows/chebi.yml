@@ -390,7 +390,7 @@ jobs:
           name: chebi_processed_data
           path: datasources/chebi/recentData/*
 
-      # ---------------------------------------------------------
+# ---------------------------------------------------------
       # Issue Management
       # ---------------------------------------------------------
       - name: Create or update issue on success
@@ -399,7 +399,7 @@ jobs:
         uses: JasonEtco/create-an-issue@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE: "ChEBI"
+          SOURCE: "ChEBI"  # Set to "HMDB", "UniProt", "HGNC", etc. in other workflows
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           ADDED: ${{ env.ADDED }}
           REMOVED: ${{ env.REMOVED }}
@@ -416,21 +416,10 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           issue-number: ${{ steps.create_issue.outputs.number }}
           body: |
-            📊 **ChEBI Update Statistics (vs Zenodo baseline):**
+            📊 **${{ env.SOURCE }} Update Statistics (vs Zenodo baseline):**
             - **Added pairs:** ${{ env.ADDED }}
             - **Removed pairs:** ${{ env.REMOVED }}
             - **Total modified pairs:** ${{ env.COUNT }}
             - **Percentage change:** ${{ env.PERCENTAGE }}%
 
             📦 **Workflow Artifacts & Log Output:** [View Run ${{ github.run_id }} Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-
-      - name: Post issue on failure
-        if: failure()
-        uses: JasonEtco/create-an-issue@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE: "ChEBI"
-          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-        with:
-          filename: .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
-          update_existing: true
