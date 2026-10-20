@@ -45,12 +45,22 @@ jobs:
           chmod +x datasources/hgnc/config || true
           . datasources/hgnc/config || true
 
-          archive_index_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive/"
-          echo "Accessing HGNC archive index at ${archive_index_url}..."
-          wget -q "$archive_index_url" -O hgnc_index.html
+          ebi_index_url="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive/"
+          primary_index_url="https://ftp.genenames.org/pub/databases/genenames/hgnc/archive/"
+
+          echo "Fetching HGNC archive index..."
+          if ! curl -sSL --fail "$ebi_index_url" -o hgnc_index.html; then
+            echo "EBI index lookup failed, falling back to genenames.org..."
+            curl -sSL --fail "$primary_index_url" -o hgnc_index.html
+          fi
 
           # Extract latest complete dataset filename (matches .txt or .tsv)
           complete_file=$(grep -oP 'hgnc_complete_set_\d{4}-\d{2}-\d{2}\.(txt|tsv)' hgnc_index.html | sort -V | tail -n 1)
+
+          if [ -z "$complete_file" ]; then
+            echo "ERROR: Failed to locate hgnc_complete_set file in archive index."
+            exit 1
+          fi
 
           # Extract date stamp from filename (e.g., 2026-10-06)
           rel_date=$(echo "$complete_file" | grep -oP '\d{4}-\d{2}-\d{2}')
@@ -82,15 +92,16 @@ jobs:
 
           mkdir -p datasources/hgnc/data
 
-          archive_base="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive"
-          complete_url="${archive_base}/${COMPLETE_FILE}"
-          withdrawn_url="${archive_base}/${WITHDRAWN_FILE}"
+          ebi_base="https://ftp.ebi.ac.uk/pub/databases/genenames/hgnc/archive"
+          genenames_base="https://ftp.genenames.org/pub/databases/genenames/hgnc/archive"
 
-          echo "Downloading complete dataset: $complete_url"
-          wget --tries=5 --timeout=60 "$complete_url" -O "$input_file"
+          echo "Downloading complete dataset (${COMPLETE_FILE})..."
+          curl -sSL --fail "${ebi_base}/${COMPLETE_FILE}" -o "$input_file" || \
+          curl -sSL --fail "${genenames_base}/${COMPLETE_FILE}" -o "$input_file"
 
-          echo "Downloading withdrawn dataset: $withdrawn_url"
-          wget --tries=5 --timeout=60 "$withdrawn_url" -O "$sec_ids_file"
+          echo "Downloading withdrawn dataset (${WITHDRAWN_FILE})..."
+          curl -sSL --fail "${ebi_base}/${WITHDRAWN_FILE}" -o "$sec_ids_file" || \
+          curl -sSL --fail "${genenames_base}/${WITHDRAWN_FILE}" -o "$sec_ids_file"
 
           if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
             echo "ERROR: Downloaded target files are missing or empty."
