@@ -97,30 +97,37 @@ jobs:
           rm -f hgnc_index.html download.js
 
       # ---------------------------------------------------------
-      # Download HGNC Datasets from Google Cloud Storage
+      # Download HGNC Datasets
       # ---------------------------------------------------------
       - name: Download HGNC
         shell: bash
         run: |
           set -euo pipefail
-          . datasources/hgnc/config
+          chmod +x datasources/hgnc/config || true
+          . datasources/hgnc/config || true
 
           mkdir -p datasources/hgnc/data
+
+          target_input="${input_file:-datasources/hgnc/data/${COMPLETE_FILE}}"
+          target_sec="${sec_ids_file:-datasources/hgnc/data/${WITHDRAWN_FILE}}"
 
           storage_base="https://storage.googleapis.com/public-download-files/hgnc/archive/archive/quarterly/tsv"
 
           echo "Downloading complete dataset (${COMPLETE_FILE})..."
-          wget --tries=5 --timeout=60 "${storage_base}/${COMPLETE_FILE}" -O "$input_file"
+          wget --tries=5 --timeout=60 "${storage_base}/${COMPLETE_FILE}" -O "$target_input"
 
           echo "Downloading withdrawn dataset (${WITHDRAWN_FILE})..."
-          wget --tries=5 --timeout=60 "${storage_base}/${WITHDRAWN_FILE}" -O "$sec_ids_file"
+          wget --tries=5 --timeout=60 "${storage_base}/${WITHDRAWN_FILE}" -O "$target_sec"
 
-          if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
+          if [ ! -s "$target_input" ] || [ ! -s "$target_sec" ]; then
             echo "ERROR: Downloaded target files are missing or empty."
             exit 1
           fi
 
-          ls -lh "$input_file" "$sec_ids_file"
+          echo "RESOLVED_INPUT_FILE=$target_input" >> $GITHUB_ENV
+          echo "RESOLVED_SEC_IDS_FILE=$target_sec" >> $GITHUB_ENV
+
+          ls -lh "$target_input" "$target_sec"
 
       # ---------------------------------------------------------
       # Build
@@ -141,7 +148,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          . datasources/hgnc/config
+          chmod +x datasources/hgnc/config || true
+          . datasources/hgnc/config || true
 
           output_dir="datasources/hgnc/recentData"
           jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
@@ -165,8 +173,8 @@ jobs:
           java \
             -cp "$jar_file" \
             "$CLASS_NAME" \
-            "$sec_ids_file" \
-            "$input_file" \
+            "$RESOLVED_SEC_IDS_FILE" \
+            "$RESOLVED_INPUT_FILE" \
             "$output_dir" \
             "$REL" \
             "$REL_DATE" \
