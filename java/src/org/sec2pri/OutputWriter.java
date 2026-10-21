@@ -43,7 +43,7 @@ public final class OutputWriter {
             writer.write("# mapping_set_title: " + config.getSourceName() + " Secondary to Primary Mapping (" + config.getReleaseVersion() + ")\n");
             writer.write("# mapping_set_version: '" + config.getReleaseVersion() + "'\n");
 
-            // 2. 9-Column TSV Header
+            // 2. Exact 9-Column TSV Header requested
             writer.write("subject_id\tsubject_label\tpredicate_id\tpredicate_label\tobject_id\tobject_label\tmapping_justification\tmapping_cardinality\tcomment\n");
 
             String justification = "semapv:BackgroundKnowledgeBasedMatching";
