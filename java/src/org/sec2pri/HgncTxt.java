@@ -56,7 +56,6 @@ public final class HgncTxt {
                 String id = getValue(columns, colIndex, "hgnc_id");
                 if (id.isEmpty()) continue;
 
-                // Ensure primary ID format "HGNC:1234"
                 String formattedId = formatHgncId(id);
                 if (formattedId == null) continue;
 
@@ -75,8 +74,6 @@ public final class HgncTxt {
             if (headerLine == null) return;
 
             Map<String, Integer> colIndex = buildHeaderMap(headerLine);
-            
-            // Locate MERGED_INTO_REPORT column or fall back to STATUS
             String mergedHeader = findMatchingHeader(colIndex, "MERGED_INTO_REPORT");
 
             String line;
@@ -89,7 +86,6 @@ public final class HgncTxt {
                 String secondaryId = formatHgncId(rawSecondaryId);
                 if (secondaryId == null) continue;
 
-                // Extract merged report or status column
                 String status = (mergedHeader != null) ? getValue(columns, colIndex, mergedHeader) : "";
                 if (status.isEmpty()) {
                     status = getValue(columns, colIndex, "STATUS");
@@ -97,14 +93,14 @@ public final class HgncTxt {
 
                 String statusTrimmed = status.trim();
 
-                // Check for pure "Entry Withdrawn" without merged targets
+                // Explicitly check for unmerged withdrawn entries
                 if (statusTrimmed.isEmpty() || statusTrimmed.equalsIgnoreCase("Entry Withdrawn") 
                         || statusTrimmed.equalsIgnoreCase("HGNC:Entry Withdrawn")) {
-                    mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
+                    mappingData.addWithdrawn(secondaryId, secondaryLabel);
                     continue;
                 }
 
-                // Split entries merged into one or more targets (e.g. "HGNC:17081|B3GNT6|Approved")
+                // Parse entries merged into active target IDs
                 String[] mergedEntries = status.split(",\\s*");
                 boolean hasValidPrimary = false;
 
@@ -130,18 +126,16 @@ public final class HgncTxt {
                     }
                 }
 
-                // If no entry yielded a valid numeric primary HGNC ID
                 if (!hasValidPrimary) {
-                    mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
+                    mappingData.addWithdrawn(secondaryId, secondaryLabel);
                 }
             }
         }
     }
 
     /**
-     * Validates and formats HGNC IDs.
-     * Accepts "1234" or "HGNC:1234" and returns "HGNC:1234".
-     * Returns null for non-numeric entries (e.g. "Entry Withdrawn", "HGNC:Entry Withdrawn").
+     * Strict validation for HGNC IDs.
+     * Returns "HGNC:<digits>" for valid numeric identifiers, or null for non-numeric entries.
      */
     private static String formatHgncId(String rawId) {
         if (rawId == null) return null;
