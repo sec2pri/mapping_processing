@@ -45,6 +45,17 @@ public class MappingData {
         return e;
     }
 
+    // 2-parameter overload for preprocessors calling addPair(primaryId, secondaryId)
+    public void addPair(String primaryId, String secondaryId) {
+        addPair(primaryId, "", secondaryId, "");
+    }
+
+    // 3-parameter overload for preprocessors calling addPair(primaryId, secondaryId, secondaryLabel)
+    public void addPair(String primaryId, String secondaryId, String secondaryLabel) {
+        addPair(primaryId, "", secondaryId, secondaryLabel);
+    }
+
+    // Canonical 4-parameter method
     public void addPair(String primaryId, String primaryLabel, String secondaryId, String secondaryLabel) {
         MappingPair pair = new MappingPair(primaryId, primaryLabel, secondaryId, secondaryLabel);
         pairs.add(pair);
