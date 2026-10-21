@@ -5,6 +5,8 @@ public class MappingPair {
     private final String primaryLabel;
     private final String secondaryId;
     private final String secondaryLabel;
+    private String predicateId = "IAO:0100001";
+    private String predicateLabel = "term replaced by";
     private String cardinality = "1:1";
     private String comment = "";
 
@@ -19,8 +21,16 @@ public class MappingPair {
     public String getPrimaryLabel() { return primaryLabel; }
     public String getSecondaryId() { return secondaryId; }
     public String getSecondaryLabel() { return secondaryLabel; }
+
+    public String getPredicateId() { return predicateId; }
+    public void setPredicateId(String predicateId) { this.predicateId = predicateId; }
+
+    public String getPredicateLabel() { return predicateLabel; }
+    public void setPredicateLabel(String predicateLabel) { this.predicateLabel = predicateLabel; }
+
     public String getCardinality() { return cardinality; }
     public void setCardinality(String cardinality) { this.cardinality = cardinality; }
+
     public String getComment() { return comment; }
     public void setComment(String comment) { this.comment = comment; }
 }
