@@ -22,7 +22,6 @@ public class SourceConfig {
         this.systemCode = systemCode;
         this.curiePrefix = curiePrefix != null ? curiePrefix : "";
 
-        // Domain-specific column headers: 'symbol' & 'alias' for genes, 'name' & 'synonym' for others
         if ("HGNC".equalsIgnoreCase(sourceName) || "NCBI".equalsIgnoreCase(sourceName)) {
             this.nameColumnHeader = "symbol";
             this.synonymColumnHeader = "alias";
@@ -40,8 +39,9 @@ public class SourceConfig {
     public String getCuriePrefix() { return curiePrefix; }
 
     public String getNameColumnHeader() { return nameColumnHeader; }
-    public void setNameColumnHeader(String nameColumnHeader) { this.nameColumnHeader = nameColumnHeader; }
-
     public String getSynonymColumnHeader() { return synonymColumnHeader; }
-    public void setSynonymColumnHeader(String synonymColumnHeader) { this.synonymColumnHeader = synonymColumnHeader; }
+
+    public String getName2SynonymFileName() {
+        return sourceName + "_" + nameColumnHeader + "2" + synonymColumnHeader + ".tsv";
+    }
 }
