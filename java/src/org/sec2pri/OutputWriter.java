@@ -18,7 +18,7 @@ public final class OutputWriter {
             outputDir.mkdirs();
         }
 
-        // Compute cardinalities across all pairs before generating output files
+        // Compute cardinalities across all pairs prior to exporting
         mappingData.computeCardinalities();
 
         writePriIDs(mappingData, config, outputDir);
@@ -63,7 +63,6 @@ public final class OutputWriter {
                 String predicateLabel = pair.getPredicateLabel();
                 String objectId       = pair.getPrimaryId();
 
-                // Dynamically look up primary symbol from Entity registry if available
                 MappingData.Entity entity = mappingData.getEntities().get(objectId);
                 String objectLabel    = (entity != null && entity.primaryLabel != null && !entity.primaryLabel.isEmpty())
                                         ? sanitize(entity.primaryLabel)
@@ -115,7 +114,7 @@ public final class OutputWriter {
         if (primaryId == null || primaryId.trim().isEmpty()) return false;
         if (primaryId.equalsIgnoreCase(MappingData.WITHDRAWN)) return false;
         if (primaryId.toUpperCase().contains("WITHDRAWN")) return false;
-        return primaryId.matches("^HGNC:[0-9]+$");
+        return true;
     }
 
     private static String sanitize(String val) {
