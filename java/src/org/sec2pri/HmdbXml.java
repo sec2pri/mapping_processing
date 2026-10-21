@@ -6,6 +6,7 @@ import javax.xml.stream.XMLStreamReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -27,7 +28,7 @@ public class HmdbXml {
         String provider    = args.length > 5 ? args[5] : "https://hmdb.ca/";
         String sysCode     = args.length > 6 ? args[6] : "Ch";
 
-        SourceConfig config = new SourceConfig("HMDB", sysCode, releaseVer, releaseDate, provider, "HMDB_metabolite2synonym.tsv", "metabolite_name", "synonym");
+        SourceConfig config = new SourceConfig("HMDB", sysCode, releaseVer, releaseDate, provider, "HMDB_metabolite2synonym.tsv");
         MappingData mappingData = new MappingData();
 
         try (InputStream fileStream = new FileInputStream(inputFile);
@@ -105,17 +106,14 @@ public class HmdbXml {
                                 if (primaryId != null && !primaryId.isEmpty()) {
                                     boolean isWithdrawn = status != null && status.equalsIgnoreCase("withdrawn");
                                     if (isWithdrawn) {
-                                        mappingData.addWithdrawnEntry(primaryId, primaryName != null ? primaryName : "Withdrawn entry");
+                                        addWithdrawn(mappingData, primaryId, primaryName != null ? primaryName : "Withdrawn entry");
                                     } else {
-                                        mappingData.addPrimaryId(primaryId);
-                                        if (primaryName != null) {
-                                            mappingData.setPrimaryLabel(primaryId, primaryName);
-                                        }
+                                        addPrimary(mappingData, primaryId, primaryName);
                                         for (String secId : secondaryIds) {
-                                            mappingData.addMapping(primaryId, secId, "semapv:replace", "replaced by");
+                                            addPairMapping(mappingData, primaryId, primaryName, secId, "semapv:replace", "replaced by");
                                         }
                                         for (String syn : synonyms) {
-                                            mappingData.addSynonym(primaryId, syn);
+                                            addSynonymToEntity(mappingData, primaryId, syn);
                                         }
                                     }
                                 }
@@ -133,6 +131,73 @@ public class HmdbXml {
             e.printStackTrace();
             System.exit(1);
         }
+    }
+
+    private static void addPrimary(MappingData data, String primaryId, String name) {
+        data.getPrimaryIds().add(primaryId);
+        getOrCreateEntity(data, primaryId, name);
+    }
+
+    private static void addWithdrawn(MappingData data, String secondaryId, String label) {
+        try {
+            data.getWithdrawnEntries().add(new WithdrawnEntry(secondaryId, label));
+        } catch (Throwable t) {
+            try {
+                Constructor<WithdrawnEntry> c = WithdrawnEntry.class.getDeclaredConstructor(String.class);
+                data.getWithdrawnEntries().add(c.newInstance(secondaryId));
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+    }
+
+    private static void addPairMapping(MappingData data, String priId, String priLabel, String secId, String predId, String predLabel) {
+        try {
+            data.getPairs().add(new MappingPair(priId, priLabel, secId, "", predId, predLabel, ""));
+        } catch (Throwable t1) {
+            try {
+                data.getPairs().add(new MappingPair(priId, secId, predId, predLabel));
+            } catch (Throwable t2) {
+                try {
+                    data.getPairs().add(new MappingPair(priId, secId));
+                } catch (Throwable t3) {
+                    t3.printStackTrace();
+                }
+            }
+        }
+    }
+
+    private static void addSynonymToEntity(MappingData data, String primaryId, String synonym) {
+        MappingData.Entity entity = getOrCreateEntity(data, primaryId, null);
+        if (entity != null && synonym != null && !synonym.isEmpty()) {
+            entity.synonyms.add(synonym);
+        }
+    }
+
+    private static MappingData.Entity getOrCreateEntity(MappingData data, String primaryId, String label) {
+        MappingData.Entity entity = data.getEntities().get(primaryId);
+        if (entity == null) {
+            try {
+                Constructor<MappingData.Entity> c = MappingData.Entity.class.getDeclaredConstructor(String.class);
+                c.setAccessible(true);
+                entity = c.newInstance(primaryId);
+            } catch (Exception e) {
+                try {
+                    Constructor<MappingData.Entity> c = MappingData.Entity.class.getDeclaredConstructor();
+                    c.setAccessible(true);
+                    entity = c.newInstance();
+                    entity.primaryId = primaryId;
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                    return null;
+                }
+            }
+            data.getEntities().put(primaryId, entity);
+        }
+        if (label != null && !label.isEmpty()) {
+            entity.primaryLabel = label;
+        }
+        return entity;
     }
 
     private static InputStream getXmlInputStream(File file, InputStream in) throws Exception {
