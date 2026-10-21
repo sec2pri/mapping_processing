@@ -1,4 +1,7 @@
-const puppeteer = require('puppeteer');
+const puppeteer = require('puppeteer-extra');
+const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+puppeteer.use(StealthPlugin());
+
 const fs = require('fs');
 const path = require('path');
 
@@ -8,25 +11,21 @@ const path = require('path');
         fs.mkdirSync(outputDir, { recursive: true });
     }
 
-    console.log("Launching Puppeteer browser for HMDB download...");
+    console.log("Launching Puppeteer browser with Stealth plugin for HMDB download...");
     const browser = await puppeteer.launch({
         headless: 'new',
         args: [
             '--no-sandbox',
             '--disable-setuid-sandbox',
-            '--disable-blink-features=AutomationControlled'
+            '--disable-dev-shm-usage',
+            '--window-size=1920,1080'
         ]
     });
 
     try {
         const page = await browser.newPage();
+        await page.setViewport({ width: 1920, height: 1080 });
 
-        // 1. Set a standard desktop User-Agent to avoid bot blocking
-        await page.setUserAgent(
-            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-        );
-
-        // 2. Configure Chrome DevTools Protocol for downloading
         const client = await page.target().createCDPSession();
         await client.send('Page.setDownloadBehavior', {
             behavior: 'allow',
@@ -34,27 +33,23 @@ const path = require('path');
         });
 
         console.log("Navigating to HMDB downloads page...");
-        await page.goto('https://hmdb.ca/downloads', { waitUntil: 'domcontentloaded', timeout: 90000 });
+        await page.goto('https://hmdb.ca/downloads', { waitUntil: 'networkidle2', timeout: 90000 });
 
         const title = await page.title();
         console.log(`Page title: "${title}"`);
 
-        // 3. Locate the download button using flexible matching
-        console.log("Locating 'All Metabolites' XML download button...");
-        let downloadBtn = await page.waitForSelector(
-            'a[href*="hmdb_metabolites"], a[href*="downloads/current"]',
-            { timeout: 30000 }
-        ).catch(() => null);
-
-        if (!downloadBtn) {
-            console.log("Selector not found directly. Attempting direct navigation to download stream...");
-            await page.goto('https://hmdb.ca/system/downloads/current/hmdb_metabolites.xml.zip', { waitUntil: 'networkidle2' }).catch(() => {});
-        } else {
-            console.log("Found download link. Triggering download...");
-            await downloadBtn.click();
+        if (title.includes("Just a moment") || title.includes("Attention Required")) {
+            console.log("Cloudflare challenge detected. Waiting 10 seconds for auto-solve...");
+            await new Promise(r => setTimeout(r, 10000));
         }
 
-        // 4. Handle modal if presented
+        console.log("Locating 'All Metabolites' XML download button...");
+        const downloadBtn = await page.waitForSelector(
+            'a[href*="hmdb_metabolites"], a[href*="downloads/current"]',
+            { timeout: 30000 }
+        );
+        await downloadBtn.click();
+
         try {
             await page.waitForSelector('input[name="email"]', { visible: true, timeout: 5000 });
             console.log("Modal detected. Submitting credentials...");
@@ -68,7 +63,6 @@ const path = require('path');
             console.log("No modal required or direct download stream initiated.");
         }
 
-        // 5. Poll for completed file download
         console.log("Waiting for hmdb_metabolites.xml.zip to finish downloading...");
         let downloadedFile = null;
         for (let i = 0; i < 120; i++) {
@@ -77,8 +71,7 @@ const path = require('path');
             const zip = files.find(f => f.includes('hmdb_metabolites') && f.endsWith('.zip') && !f.endsWith('.crdownload'));
             if (zip) {
                 const filePath = path.join(outputDir, zip);
-                const stats = fs.statSync(filePath);
-                if (stats.size > 1000000) { // Verify > 1MB
+                if (fs.statSync(filePath).size > 1000000) {
                     downloadedFile = filePath;
                     break;
                 }
