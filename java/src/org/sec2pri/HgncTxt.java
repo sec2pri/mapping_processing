@@ -79,12 +79,15 @@ public final class HgncTxt {
                 String secondaryId    = getValue(columns, colIndex, "HGNC_ID");
                 String secondaryLabel = getValue(columns, colIndex, "WITHDRAWN_SYMBOL");
 
+                if (secondaryId.isEmpty()) continue;
+
                 String status = (mergedHeader != null) ? getValue(columns, colIndex, mergedHeader) : "";
                 if (status.isEmpty()) {
                     status = getValue(columns, colIndex, "STATUS");
                 }
 
-                if (status.isEmpty() || "Entry Withdrawn".equalsIgnoreCase(status.trim())) {
+                String statusTrimmed = status.trim();
+                if (statusTrimmed.isEmpty() || statusTrimmed.toUpperCase().contains("ENTRY WITHDRAWN")) {
                     mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
                     continue;
                 }
@@ -96,17 +99,25 @@ public final class HgncTxt {
                     String primaryId    = parts[0].trim();
                     String primaryLabel = parts.length > 1 ? parts[1].trim() : "";
 
-                    if (primaryId.isEmpty() || "Entry Withdrawn".equalsIgnoreCase(primaryId)) {
+                    if (!isValidHgncId(primaryId)) {
                         mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
                     } else {
                         MappingData.Entity entity = mappingData.entity(primaryId);
-                        entity.setLabel(primaryLabel);
+                        if (!primaryLabel.isEmpty()) {
+                            entity.setLabel(primaryLabel);
+                        }
                         entity.addSynonym(secondaryLabel);
                         mappingData.addPair(primaryId, entity.primaryLabel, secondaryId, secondaryLabel);
                     }
                 }
             }
         }
+    }
+
+    private static boolean isValidHgncId(String id) {
+        if (id == null || id.isEmpty()) return false;
+        String clean = id.toUpperCase().startsWith("HGNC:") ? id.substring(5).trim() : id.trim();
+        return clean.matches("\\d+");
     }
 
     private static void addSynonyms(MappingData.Entity entity, String synonymString) {
