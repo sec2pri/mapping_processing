@@ -138,10 +138,17 @@ public final class OutputWriter {
         File file = new File(outputDir, config.getSourceName() + "_secID2priID.tsv");
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
             writer.write("primaryID\tsecondaryID\n");
+            
+            // 1. Write active secondary to primary mapping pairs
             for (MappingPair pair : mappingData.getPairs()) {
                 if (isValidPrimaryId(pair.getPrimaryId(), config)) {
                     writer.write(pair.getPrimaryId() + "\t" + pair.getSecondaryId() + "\n");
                 }
+            }
+
+            // 2. Write unreplaced withdrawn entries as WITHDRAWN -> secondaryID
+            for (WithdrawnEntry entry : mappingData.getWithdrawnEntries()) {
+                writer.write(MappingData.WITHDRAWN + "\t" + entry.getSecondaryId() + "\n");
             }
         }
     }
