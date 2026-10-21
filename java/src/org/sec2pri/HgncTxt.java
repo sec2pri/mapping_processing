@@ -71,7 +71,9 @@ public class HgncTxt {
 
             int colHgncId     = colMap.getOrDefault("hgnc_id", -1);
             int colSymbol     = colMap.getOrDefault("symbol", -1);
-            int colMergedInto = colMap.getOrDefault("merged_into_withdrawn", colMap.getOrDefault("merged_into", -1));
+            int colMergedInto = colMap.containsKey("merged_into_withdrawn") 
+                                ? colMap.get("merged_into_withdrawn") 
+                                : colMap.getOrDefault("merged_into", -1);
 
             String line;
             while ((line = reader.readLine()) != null) {
@@ -135,6 +137,7 @@ public class HgncTxt {
                 MappingData.Entity entity = mappingData.entity(hgncId);
                 entity.setLabel(symbol);
 
+                // 1. Ingest Alias Symbols
                 if (colAliasSymbol >= 0 && colAliasSymbol < columns.length && !columns[colAliasSymbol].trim().isEmpty()) {
                     for (String alias : columns[colAliasSymbol].split("\\|")) {
                         String cleanAlias = alias.trim();
@@ -144,6 +147,7 @@ public class HgncTxt {
                     }
                 }
 
+                // 2. Ingest Previous Symbols
                 if (colPrevSymbol >= 0 && colPrevSymbol < columns.length && !columns[colPrevSymbol].trim().isEmpty()) {
                     for (String prev : columns[colPrevSymbol].split("\\|")) {
                         String cleanPrev = prev.trim();
@@ -153,6 +157,7 @@ public class HgncTxt {
                     }
                 }
 
+                // 3. Ingest Secondary HGNC IDs (prev_id mapping to primary hgnc_id)
                 if (colPrevId >= 0 && colPrevId < columns.length && !columns[colPrevId].trim().isEmpty()) {
                     for (String prevIdRaw : columns[colPrevId].split("\\|")) {
                         String cleanPrevId = formatHgncId(prevIdRaw);
