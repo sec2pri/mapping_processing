@@ -7,6 +7,7 @@ on:
       - '.github/workflows/hmdb.yml'
       - 'java/src/org/sec2pri/**'
       - 'datasources/hmdb/config'
+      - 'datasources/hmdb/download_hmdb.js'
   schedule:
     - cron: '0 0 1,15 * *'
 
@@ -36,33 +37,30 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Download HMDB using POST Form Request (Solution 2)
+      # Node & Puppeteer setup
       # ---------------------------------------------------------
-      - name: Download HMDB dataset
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Puppeteer
+        run: npm install puppeteer
+
+      # ---------------------------------------------------------
+      # Download HMDB via Puppeteer
+      # ---------------------------------------------------------
+      - name: Download HMDB via Puppeteer
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x datasources/hmdb/config || true
-          . datasources/hmdb/config || true
-
           mkdir -p datasources/hmdb/data
-          target_input="datasources/hmdb/data/hmdb_metabolites.xml.zip"
 
-          echo "Attempting POST form download from HMDB..."
-          curl -sSL -X POST "https://hmdb.ca/system/downloads/current/hmdb_metabolites.xml.zip" \
-            -F "email=academic.user@example.edu" \
-            -F "affiliation=Academic/Non-Profit" \
-            -F "organization=Academic Research" \
-            -o "$target_input" || true
+          node datasources/hmdb/download_hmdb.js datasources/hmdb/data
 
-          # Verification & Fallback GET if server bypasses modal POST requirement
-          if [ ! -s "$target_input" ] || ! zip -T "$target_input" >/dev/null 2>&1; then
-            echo "POST download produced invalid file. Retrying with direct GET..."
-            curl -sSL "https://hmdb.ca/system/downloads/current/hmdb_metabolites.xml.zip" -o "$target_input"
-          fi
-
+          target_input=$(find datasources/hmdb/data -maxdepth 1 -name "hmdb_metabolites*.zip" | head -n 1)
           if [ ! -s "$target_input" ]; then
-            echo "ERROR: Downloaded HMDB dataset is missing or empty."
+            echo "ERROR: Downloaded HMDB dataset missing or empty."
             exit 1
           fi
 
@@ -82,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           mvn -B clean package assembly:single
-          echo "Generated JAR artifact:"
+          echo "Generated Maven files:"
           ls -lh target/
 
       # ---------------------------------------------------------
@@ -122,7 +120,7 @@ jobs:
           find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
 
       # ---------------------------------------------------------
-      # Verify Output Files
+      # Check expected output files
       # ---------------------------------------------------------
       - name: Check output files
         shell: bash
@@ -139,14 +137,14 @@ jobs:
 
           for file in "${required_files[@]}"; do
             if [ ! -s "$file" ]; then
-              echo "ERROR: Missing or empty file: $file"
+              echo "ERROR: Missing or empty output: $file"
               exit 1
             fi
             echo "OK: $file"
           done
 
       # ---------------------------------------------------------
-      # Check TSV Headers
+      # Check TSV headers
       # ---------------------------------------------------------
       - name: Check TSV headers
         shell: bash
@@ -177,6 +175,42 @@ jobs:
           fi
 
           echo "All TSV headers are valid."
+
+      # ---------------------------------------------------------
+      # Basic QC & Counts
+      # ---------------------------------------------------------
+      - name: Check output counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hmdb/recentData"
+
+          primary_count=$(tail -n +2 "$output_dir/HMDB_priIDs.tsv" | wc -l | tr -d ' ')
+          mapping_count=$(tail -n +2 "$output_dir/HMDB_secID2priID.tsv" | wc -l | tr -d ' ')
+          synonym_count=$(tail -n +2 "$output_dir/HMDB_metabolite2synonym.tsv" | wc -l | tr -d ' ')
+
+          echo "======================================"
+          echo "HMDB output"
+          echo "======================================"
+          echo "Primary IDs:            $primary_count"
+          echo "Secondary ID mappings:  $mapping_count"
+          echo "Metabolite/synonym map: $synonym_count"
+          echo "======================================"
+
+          if [ "$primary_count" -eq 0 ]; then
+            echo "ERROR: No primary IDs were generated."
+            exit 1
+          fi
+
+          if [ "$mapping_count" -eq 0 ]; then
+            echo "ERROR: No secondary-to-primary mappings were generated."
+            exit 1
+          fi
+
+          if [ "$synonym_count" -eq 0 ]; then
+            echo "ERROR: No metabolite/synonym mappings were generated."
+            exit 1
+          fi
 
       # ---------------------------------------------------------
       # Identifier QC
@@ -214,7 +248,7 @@ jobs:
           echo "HMDB identifier QC passed."
 
       # ---------------------------------------------------------
-      # Check mapping consistency
+      # Cross-check primary IDs
       # ---------------------------------------------------------
       - name: Check mapping consistency
         shell: bash
@@ -236,6 +270,24 @@ jobs:
           echo "Mapping consistency check passed."
 
       # ---------------------------------------------------------
+      # Check SSSOM
+      # ---------------------------------------------------------
+      - name: Check SSSOM output
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hmdb/recentData"
+          sssom="$output_dir/HMDB_secID2priID.sssom.tsv"
+
+          if [ ! -s "$sssom" ]; then
+            echo "ERROR: SSSOM file is missing or empty:"
+            echo "$sssom"
+            exit 1
+          fi
+
+          echo "SSSOM check passed."
+
+      # ---------------------------------------------------------
       # RegEx and Diff test vs Zenodo Baseline
       # ---------------------------------------------------------
       - name: RegEx and Diff test
@@ -253,6 +305,7 @@ jobs:
           CLEAN_HMDB_ID=$(echo "$HMDB_ID" | sed 's/^\^//; s/\$$//')
 
           tail -n +2 "$new" | awk -F '\t' '{print $1}' > column1.txt
+          tail -n +2 "$new" | awk -F '\t' '{print $2}' > column2.txt
 
           if [[ "$CLEAN_HMDB_ID" != HMDB:* ]]; then
             pattern="^(HMDB:${CLEAN_HMDB_ID}|${CLEAN_HMDB_ID}|WITHDRAWN)$"
