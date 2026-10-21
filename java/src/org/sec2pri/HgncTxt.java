@@ -56,7 +56,11 @@ public final class HgncTxt {
                 String id = getValue(columns, colIndex, "hgnc_id");
                 if (id.isEmpty()) continue;
 
-                MappingData.Entity entity = mappingData.entity(id);
+                // Ensure primary ID format "HGNC:1234"
+                String formattedId = formatHgncId(id);
+                if (formattedId == null) continue;
+
+                MappingData.Entity entity = mappingData.entity(formattedId);
                 entity.setLabel(getValue(columns, colIndex, "symbol"));
 
                 addSynonyms(entity, getValue(columns, colIndex, "alias_symbol"));
@@ -71,59 +75,99 @@ public final class HgncTxt {
             if (headerLine == null) return;
 
             Map<String, Integer> colIndex = buildHeaderMap(headerLine);
+            
+            // Locate MERGED_INTO_REPORT column or fall back to STATUS
             String mergedHeader = findMatchingHeader(colIndex, "MERGED_INTO_REPORT");
-            String line;
 
+            String line;
             while ((line = reader.readLine()) != null) {
                 String[] columns = line.split("\t", -1);
-                String secondaryId    = getValue(columns, colIndex, "HGNC_ID");
+                String rawSecondaryId = getValue(columns, colIndex, "HGNC_ID");
                 String secondaryLabel = getValue(columns, colIndex, "WITHDRAWN_SYMBOL");
 
-                if (secondaryId.isEmpty()) continue;
+                if (rawSecondaryId.isEmpty()) continue;
+                String secondaryId = formatHgncId(rawSecondaryId);
+                if (secondaryId == null) continue;
 
+                // Extract merged report or status column
                 String status = (mergedHeader != null) ? getValue(columns, colIndex, mergedHeader) : "";
                 if (status.isEmpty()) {
                     status = getValue(columns, colIndex, "STATUS");
                 }
 
                 String statusTrimmed = status.trim();
-                if (statusTrimmed.isEmpty() || statusTrimmed.toUpperCase().contains("ENTRY WITHDRAWN")) {
+
+                // Check for pure "Entry Withdrawn" without merged targets
+                if (statusTrimmed.isEmpty() || statusTrimmed.equalsIgnoreCase("Entry Withdrawn") 
+                        || statusTrimmed.equalsIgnoreCase("HGNC:Entry Withdrawn")) {
                     mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
                     continue;
                 }
 
-                // Parse entries merged into other primary IDs
+                // Split entries merged into one or more targets (e.g. "HGNC:17081|B3GNT6|Approved")
                 String[] mergedEntries = status.split(",\\s*");
+                boolean hasValidPrimary = false;
+
                 for (String entry : mergedEntries) {
+                    if (entry.trim().isEmpty()) continue;
+
                     String[] parts = entry.split("\\|", -1);
-                    String primaryId    = parts[0].trim();
+                    String rawPrimaryId = parts[0].trim();
                     String primaryLabel = parts.length > 1 ? parts[1].trim() : "";
 
-                    if (!isValidHgncId(primaryId)) {
-                        mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
-                    } else {
-                        MappingData.Entity entity = mappingData.entity(primaryId);
-                        if (!primaryLabel.isEmpty()) {
+                    String formattedPrimaryId = formatHgncId(rawPrimaryId);
+
+                    if (formattedPrimaryId != null) {
+                        hasValidPrimary = true;
+                        MappingData.Entity entity = mappingData.entity(formattedPrimaryId);
+                        if (!primaryLabel.isEmpty() && (entity.primaryLabel == null || entity.primaryLabel.isEmpty())) {
                             entity.setLabel(primaryLabel);
                         }
-                        entity.addSynonym(secondaryLabel);
-                        mappingData.addPair(primaryId, entity.primaryLabel, secondaryId, secondaryLabel);
+                        if (!secondaryLabel.isEmpty()) {
+                            entity.addSynonym(secondaryLabel);
+                        }
+                        mappingData.addPair(formattedPrimaryId, entity.primaryLabel, secondaryId, secondaryLabel);
                     }
+                }
+
+                // If no entry yielded a valid numeric primary HGNC ID
+                if (!hasValidPrimary) {
+                    mappingData.addPair(MappingData.WITHDRAWN, "", secondaryId, secondaryLabel);
                 }
             }
         }
     }
 
-    private static boolean isValidHgncId(String id) {
-        if (id == null || id.isEmpty()) return false;
-        String clean = id.toUpperCase().startsWith("HGNC:") ? id.substring(5).trim() : id.trim();
-        return clean.matches("\\d+");
+    /**
+     * Validates and formats HGNC IDs.
+     * Accepts "1234" or "HGNC:1234" and returns "HGNC:1234".
+     * Returns null for non-numeric entries (e.g. "Entry Withdrawn", "HGNC:Entry Withdrawn").
+     */
+    private static String formatHgncId(String rawId) {
+        if (rawId == null) return null;
+        String trimmed = rawId.trim();
+        if (trimmed.isEmpty()) return null;
+
+        String digits;
+        if (trimmed.toUpperCase().startsWith("HGNC:")) {
+            digits = trimmed.substring(5).trim();
+        } else {
+            digits = trimmed;
+        }
+
+        if (digits.matches("\\d+")) {
+            return "HGNC:" + digits;
+        }
+        return null;
     }
 
     private static void addSynonyms(MappingData.Entity entity, String synonymString) {
-        if (!synonymString.isEmpty()) {
+        if (synonymString != null && !synonymString.trim().isEmpty()) {
             for (String synonym : synonymString.split("\\|")) {
-                entity.addSynonym(synonym.trim());
+                String clean = synonym.trim();
+                if (!clean.isEmpty()) {
+                    entity.addSynonym(clean);
+                }
             }
         }
     }
@@ -148,7 +192,7 @@ public final class HgncTxt {
 
     private static String findMatchingHeader(Map<String, Integer> colIndex, String substring) {
         for (String key : colIndex.keySet()) {
-            if (key.contains(substring)) {
+            if (key.toUpperCase().contains(substring.toUpperCase())) {
                 return key;
             }
         }
