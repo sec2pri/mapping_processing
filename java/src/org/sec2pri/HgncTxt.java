@@ -29,10 +29,12 @@ public class HgncTxt {
             MappingData mappingData = new MappingData();
             SourceConfig config = new SourceConfig("HGNC", version, date, provider, systemCode);
 
+            // Parse active records first to register primary IDs and symbols
             if (completeSetFile.exists()) {
                 parseCompleteSet(completeSetFile, mappingData);
             }
 
+            // Parse withdrawn records to ingest merged secondary mappings
             if (withdrawnFile.exists()) {
                 parseWithdrawn(withdrawnFile, mappingData);
             }
@@ -45,9 +47,13 @@ public class HgncTxt {
         }
     }
 
+    private static String cleanValue(String val) {
+        if (val == null) return "";
+        return val.replace("\"", "").replace("'", "").replaceAll("^\uFEFF", "").trim();
+    }
+
     private static String formatHgncId(String id) {
-        if (id == null) return "";
-        String clean = id.replaceAll("^\uFEFF", "").trim();
+        String clean = cleanValue(id);
         if (clean.isEmpty()) return "";
         if (clean.toUpperCase().startsWith("HGNC:")) {
             return clean.toUpperCase();
@@ -63,17 +69,23 @@ public class HgncTxt {
             String headerLine = reader.readLine();
             if (headerLine == null) return;
 
-            String[] headers = headerLine.replaceAll("^\uFEFF", "").split("\t", -1);
+            String[] headers = headerLine.split("\t", -1);
             Map<String, Integer> colMap = new HashMap<>();
             for (int i = 0; i < headers.length; i++) {
-                colMap.put(headers[i].trim().toLowerCase(), i);
+                colMap.put(cleanValue(headers[i]).toLowerCase(), i);
             }
 
             int colHgncId     = colMap.getOrDefault("hgnc_id", -1);
             int colSymbol     = colMap.getOrDefault("symbol", -1);
-            int colMergedInto = colMap.containsKey("merged_into_withdrawn") 
-                                ? colMap.get("merged_into_withdrawn") 
-                                : colMap.getOrDefault("merged_into", -1);
+            int colMergedInto = -1;
+
+            for (Map.Entry<String, Integer> entry : colMap.entrySet()) {
+                String k = entry.getKey();
+                if (k.equals("merged_into_withdrawn") || k.equals("merged_into") || k.startsWith("merged_into")) {
+                    colMergedInto = entry.getValue();
+                    break;
+                }
+            }
 
             String line;
             while ((line = reader.readLine()) != null) {
@@ -81,8 +93,8 @@ public class HgncTxt {
                 String[] columns = line.split("\t", -1);
                 if (colHgncId >= 0 && colHgncId < columns.length) {
                     String hgncId = formatHgncId(columns[colHgncId]);
-                    String symbol = (colSymbol >= 0 && colSymbol < columns.length) ? columns[colSymbol].trim() : "";
-                    String mergedInto = (colMergedInto >= 0 && colMergedInto < columns.length) ? columns[colMergedInto].trim() : "";
+                    String symbol = (colSymbol >= 0 && colSymbol < columns.length) ? cleanValue(columns[colSymbol]) : "";
+                    String mergedInto = (colMergedInto >= 0 && colMergedInto < columns.length) ? cleanValue(columns[colMergedInto]) : "";
 
                     if (!hgncId.isEmpty()) {
                         if (!mergedInto.isEmpty()) {
@@ -106,10 +118,10 @@ public class HgncTxt {
             String headerLine = reader.readLine();
             if (headerLine == null) return;
 
-            String[] headers = headerLine.replaceAll("^\uFEFF", "").split("\t", -1);
+            String[] headers = headerLine.split("\t", -1);
             Map<String, Integer> colMap = new HashMap<>();
             for (int i = 0; i < headers.length; i++) {
-                colMap.put(headers[i].trim().toLowerCase(), i);
+                colMap.put(cleanValue(headers[i]).toLowerCase(), i);
             }
 
             int colHgncId      = colMap.getOrDefault("hgnc_id", -1);
@@ -130,7 +142,7 @@ public class HgncTxt {
                 if (colHgncId >= columns.length || colSymbol >= columns.length) continue;
 
                 String hgncId = formatHgncId(columns[colHgncId]);
-                String symbol = columns[colSymbol].trim();
+                String symbol = cleanValue(columns[colSymbol]);
 
                 if (hgncId.isEmpty()) continue;
 
@@ -139,7 +151,7 @@ public class HgncTxt {
 
                 // 1. Ingest Alias Symbols
                 if (colAliasSymbol >= 0 && colAliasSymbol < columns.length && !columns[colAliasSymbol].trim().isEmpty()) {
-                    for (String alias : columns[colAliasSymbol].split("\\|")) {
+                    for (String alias : cleanValue(columns[colAliasSymbol]).split("\\|")) {
                         String cleanAlias = alias.trim();
                         if (!cleanAlias.isEmpty()) {
                             entity.addSynonym(cleanAlias);
@@ -149,7 +161,7 @@ public class HgncTxt {
 
                 // 2. Ingest Previous Symbols
                 if (colPrevSymbol >= 0 && colPrevSymbol < columns.length && !columns[colPrevSymbol].trim().isEmpty()) {
-                    for (String prev : columns[colPrevSymbol].split("\\|")) {
+                    for (String prev : cleanValue(columns[colPrevSymbol]).split("\\|")) {
                         String cleanPrev = prev.trim();
                         if (!cleanPrev.isEmpty()) {
                             entity.addSynonym(cleanPrev);
@@ -159,7 +171,7 @@ public class HgncTxt {
 
                 // 3. Ingest Secondary HGNC IDs (prev_id mapping to primary hgnc_id)
                 if (colPrevId >= 0 && colPrevId < columns.length && !columns[colPrevId].trim().isEmpty()) {
-                    for (String prevIdRaw : columns[colPrevId].split("\\|")) {
+                    for (String prevIdRaw : cleanValue(columns[colPrevId]).split("\\|")) {
                         String cleanPrevId = formatHgncId(prevIdRaw);
                         if (!cleanPrevId.isEmpty()) {
                             mappingData.addPair(hgncId, symbol, cleanPrevId, "");
