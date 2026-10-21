@@ -155,7 +155,7 @@ public final class OutputWriter {
     private static void writeName2Synonym(MappingData mappingData, SourceConfig config, File outputDir) throws IOException {
         File file = new File(outputDir, config.getSourceName() + "_name2synonym.tsv");
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            writer.write("primaryID\tname\tsynonym\n");
+            writer.write("primaryID\t" + config.getNameColumnHeader() + "\t" + config.getSynonymColumnHeader() + "\n");
             for (MappingData.Entity entity : mappingData.getEntities().values()) {
                 if (!isValidPrimaryId(entity.primaryId)) continue;
                 String label = sanitize(entity.primaryLabel);
