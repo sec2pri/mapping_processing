@@ -199,14 +199,14 @@ jobs:
           output_dir="datasources/hgnc/recentData"
           primary="$output_dir/HGNC_priIDs.tsv"
           mappings="$output_dir/HGNC_secID2priID.tsv"
-          synonyms="$output_dir/HGNC_name2synonym.tsv"
+          aliases="$output_dir/HGNC_symbol2alias.tsv"
           sssom="$output_dir/HGNC_secID2priID.sssom.tsv"
           bridge="$output_dir/HGNC_secID2priID.bridge"
 
           required_files=(
             "$primary"
             "$mappings"
-            "$synonyms"
+            "$aliases"
             "$sssom"
             "$bridge"
           )
@@ -231,10 +231,10 @@ jobs:
 
           primary_header=$(head -n 1 "$output_dir/HGNC_priIDs.tsv" | tr -d '\r')
           mapping_header=$(head -n 1 "$output_dir/HGNC_secID2priID.tsv" | tr -d '\r')
-          synonym_header=$(head -n 1 "$output_dir/HGNC_name2synonym.tsv" | tr -d '\r')
+          alias_header=$(head -n 1 "$output_dir/HGNC_symbol2alias.tsv" | tr -d '\r')
 
           expected_mapping_header=$(printf 'primaryID\tsecondaryID')
-          expected_synonym_header=$(printf 'primaryID\tname\tsynonym')
+          expected_alias_header=$(printf 'primaryID\tsymbol\talias')
 
           if [ "$primary_header" != "primaryID" ]; then
             echo "ERROR: Unexpected HGNC_priIDs.tsv header:"
@@ -248,9 +248,9 @@ jobs:
             exit 1
           fi
 
-          if [ "$synonym_header" != "$expected_synonym_header" ]; then
-            echo "ERROR: Unexpected HGNC_name2synonym.tsv header:"
-            printf '%s\n' "$synonym_header"
+          if [ "$alias_header" != "$expected_alias_header" ]; then
+            echo "ERROR: Unexpected HGNC_symbol2alias.tsv header:"
+            printf '%s\n' "$alias_header"
             exit 1
           fi
 
@@ -267,14 +267,14 @@ jobs:
 
           primary_count=$(tail -n +2 "$output_dir/HGNC_priIDs.tsv" | wc -l | tr -d ' ')
           mapping_count=$(tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | wc -l | tr -d ' ')
-          synonym_count=$(tail -n +2 "$output_dir/HGNC_name2synonym.tsv" | wc -l | tr -d ' ')
+          alias_count=$(tail -n +2 "$output_dir/HGNC_symbol2alias.tsv" | wc -l | tr -d ' ')
 
           echo "======================================"
           echo "HGNC output"
           echo "======================================"
           echo "Primary IDs:            $primary_count"
           echo "Secondary ID mappings:  $mapping_count"
-          echo "Name/synonym mappings:  $synonym_count"
+          echo "Symbol/alias mappings:  $alias_count"
           echo "======================================"
 
           if [ "$primary_count" -eq 0 ]; then
@@ -287,8 +287,8 @@ jobs:
             exit 1
           fi
 
-          if [ "$synonym_count" -eq 0 ]; then
-            echo "ERROR: No name/synonym mappings were generated."
+          if [ "$alias_count" -eq 0 ]; then
+            echo "ERROR: No symbol/alias mappings were generated."
             exit 1
           fi
 
