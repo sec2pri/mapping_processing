@@ -292,7 +292,7 @@ jobs:
             exit 1
           fi
 
-# ---------------------------------------------------------
+      # ---------------------------------------------------------
       # Identifier QC
       # ---------------------------------------------------------
       - name: Check HGNC identifiers
@@ -326,7 +326,7 @@ jobs:
           fi
 
           echo "All HGNC IDs have the expected format."
-          
+
       # ---------------------------------------------------------
       # Cross-check primary IDs
       # ---------------------------------------------------------
@@ -337,7 +337,7 @@ jobs:
           output_dir="datasources/hgnc/recentData"
 
           tail -n +2 "$output_dir/HGNC_priIDs.tsv" | cut -f1 | tr -d '\r' | sort -u > all_primary_ids.txt
-          tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f1 | tr -d '\r' | sort -u > mapped_primary_ids.txt
+          tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f1 | grep -v '^WITHDRAWN$' | tr -d '\r' | sort -u > mapped_primary_ids.txt
 
           comm -23 mapped_primary_ids.txt all_primary_ids.txt > missing_primary_ids.txt
 
@@ -384,14 +384,16 @@ jobs:
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
           HGNC_ID=$(awk -F '\t' '$1 == "HGNC" {print $10}' datasources.tsv)
 
-          awk -F '\t' '{print $1}' "$new" > column1.txt
-          awk -F '\t' '{print $2}' "$new" > column2.txt
+          tail -n +2 "$new" | awk -F '\t' '{print $1}' > column1.txt
+          tail -n +2 "$new" | awk -F '\t' '{print $2}' > column2.txt
 
-          if grep -q -v -E "$HGNC_ID" column1.txt; then
-            echo "Error: At least one line in primary column does not match pattern ($HGNC_ID)."
+          pattern="^($HGNC_ID|WITHDRAWN)$"
+
+          if grep -q -v -E "$pattern" column1.txt; then
+            echo "Error: At least one line in primary column does not match pattern ($pattern)."
             exit 1
           else
-            echo "All lines in primary column match pattern ($HGNC_ID)."
+            echo "All lines in primary column match pattern ($pattern)."
           fi
 
           if [ -f "$old" ] && [ -s "$old" ]; then
