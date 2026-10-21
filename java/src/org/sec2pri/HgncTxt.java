@@ -29,12 +29,14 @@ public class HgncTxt {
             MappingData mappingData = new MappingData();
             SourceConfig config = new SourceConfig("HGNC", version, date, provider, systemCode);
 
-            if (withdrawnFile.exists()) {
-                parseWithdrawn(withdrawnFile, mappingData);
-            }
-
+            // 1. Parse complete set first to register active primary IDs & symbols
             if (completeSetFile.exists()) {
                 parseCompleteSet(completeSetFile, mappingData);
+            }
+
+            // 2. Parse withdrawn entries to extract merged secondary-to-primary mappings
+            if (withdrawnFile.exists()) {
+                parseWithdrawn(withdrawnFile, mappingData);
             }
 
             OutputWriter.writeAll(mappingData, config, outputDir);
@@ -45,34 +47,72 @@ public class HgncTxt {
         }
     }
 
+    private static String stripBom(String s) {
+        if (s != null && s.startsWith("\uFEFF")) {
+            return s.substring(1);
+        }
+        return s;
+    }
+
+    private static String formatHgncId(String id) {
+        if (id == null) return "";
+        String clean = stripBom(id).trim();
+        if (clean.isEmpty()) return "";
+        if (clean.toUpperCase().startsWith("HGNC:")) {
+            return clean.toUpperCase();
+        }
+        if (clean.matches("^[0-9]+$")) {
+            return "HGNC:" + clean;
+        }
+        return clean;
+    }
+
     public static void parseWithdrawn(File withdrawnFile, MappingData mappingData) throws IOException {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(withdrawnFile), StandardCharsets.UTF_8))) {
             String headerLine = reader.readLine();
             if (headerLine == null) return;
+            headerLine = stripBom(headerLine);
 
             String[] headers = headerLine.split("\t", -1);
             Map<String, Integer> colMap = new HashMap<>();
             for (int i = 0; i < headers.length; i++) {
-                colMap.put(headers[i].trim().toLowerCase(), i);
+                String h = stripBom(headers[i]).replace("\"", "").replace("'", "").trim().toLowerCase();
+                colMap.put(h, i);
             }
 
-            int colHgncId     = colMap.getOrDefault("hgnc_id", -1);
-            int colSymbol     = colMap.getOrDefault("symbol", -1);
-            int colMergedInto = colMap.getOrDefault("merged_into_withdrawn", colMap.getOrDefault("merged_into", -1));
+            int colHgncId = -1;
+            int colSymbol = -1;
+            int colMergedInto = -1;
+
+            for (Map.Entry<String, Integer> entry : colMap.entrySet()) {
+                String k = entry.getKey();
+                if (colHgncId == -1 && (k.contains("hgnc_id") || k.equals("id"))) {
+                    colHgncId = entry.getValue();
+                }
+                if (colSymbol == -1 && k.contains("symbol")) {
+                    colSymbol = entry.getValue();
+                }
+                if (colMergedInto == -1 && (k.contains("merged") || k.contains("into"))) {
+                    colMergedInto = entry.getValue();
+                }
+            }
+
+            if (colHgncId == -1) colHgncId = 0;
 
             String line;
             while ((line = reader.readLine()) != null) {
+                line = stripBom(line);
                 if (line.trim().isEmpty()) continue;
                 String[] columns = line.split("\t", -1);
                 if (colHgncId >= 0 && colHgncId < columns.length) {
-                    String hgncId = columns[colHgncId].trim();
+                    String hgncId = formatHgncId(columns[colHgncId]);
                     String symbol = (colSymbol >= 0 && colSymbol < columns.length) ? columns[colSymbol].trim() : "";
                     String mergedInto = (colMergedInto >= 0 && colMergedInto < columns.length) ? columns[colMergedInto].trim() : "";
 
                     if (!hgncId.isEmpty()) {
                         if (!mergedInto.isEmpty()) {
-                            for (String priId : mergedInto.split("\\|")) {
-                                String cleanPri = priId.trim();
+                            for (String priIdRaw : mergedInto.split("[|,]")) {
+                                String cleanPri = formatHgncId(priIdRaw);
                                 if (!cleanPri.isEmpty()) {
                                     mappingData.addPair(cleanPri, "", hgncId, symbol);
                                 }
@@ -90,18 +130,27 @@ public class HgncTxt {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(completeSetFile), StandardCharsets.UTF_8))) {
             String headerLine = reader.readLine();
             if (headerLine == null) return;
+            headerLine = stripBom(headerLine);
 
             String[] headers = headerLine.split("\t", -1);
             Map<String, Integer> colMap = new HashMap<>();
             for (int i = 0; i < headers.length; i++) {
-                colMap.put(headers[i].trim().toLowerCase(), i);
+                String h = stripBom(headers[i]).replace("\"", "").replace("'", "").trim().toLowerCase();
+                colMap.put(h, i);
             }
 
-            int colHgncId      = colMap.getOrDefault("hgnc_id", -1);
-            int colSymbol      = colMap.getOrDefault("symbol", -1);
-            int colAliasSymbol = colMap.getOrDefault("alias_symbol", -1);
-            int colPrevSymbol  = colMap.getOrDefault("prev_symbol", -1);
-            int colPrevId      = colMap.getOrDefault("prev_id", -1);
+            int colHgncId = -1;
+            int colSymbol = -1;
+            int colAliasSymbol = -1;
+            int colPrevSymbol = -1;
+
+            for (Map.Entry<String, Integer> entry : colMap.entrySet()) {
+                String k = entry.getKey();
+                if (colHgncId == -1 && k.equals("hgnc_id")) colHgncId = entry.getValue();
+                if (colSymbol == -1 && k.equals("symbol")) colSymbol = entry.getValue();
+                if (colAliasSymbol == -1 && k.equals("alias_symbol")) colAliasSymbol = entry.getValue();
+                if (colPrevSymbol == -1 && k.equals("prev_symbol")) colPrevSymbol = entry.getValue();
+            }
 
             if (colHgncId == -1 || colSymbol == -1) {
                 throw new IllegalArgumentException("hgnc_complete_set.txt missing required headers: hgnc_id, symbol");
@@ -109,12 +158,13 @@ public class HgncTxt {
 
             String line;
             while ((line = reader.readLine()) != null) {
+                line = stripBom(line);
                 if (line.trim().isEmpty()) continue;
 
                 String[] columns = line.split("\t", -1);
                 if (colHgncId >= columns.length || colSymbol >= columns.length) continue;
 
-                String hgncId = columns[colHgncId].trim();
+                String hgncId = formatHgncId(columns[colHgncId]);
                 String symbol = columns[colSymbol].trim();
 
                 if (hgncId.isEmpty()) continue;
@@ -138,16 +188,6 @@ public class HgncTxt {
                         String cleanPrev = prev.trim();
                         if (!cleanPrev.isEmpty()) {
                             entity.addSynonym(cleanPrev);
-                        }
-                    }
-                }
-
-                // 3. Ingest Secondary HGNC IDs (prev_id mapping to current hgnc_id)
-                if (colPrevId >= 0 && colPrevId < columns.length && !columns[colPrevId].trim().isEmpty()) {
-                    for (String prevId : columns[colPrevId].split("\\|")) {
-                        String cleanPrevId = prevId.trim();
-                        if (!cleanPrevId.isEmpty()) {
-                            mappingData.addPair(hgncId, symbol, cleanPrevId, "");
                         }
                     }
                 }
