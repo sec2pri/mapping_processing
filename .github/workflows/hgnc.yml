@@ -292,7 +292,7 @@ jobs:
             exit 1
           fi
 
-      # ---------------------------------------------------------
+# ---------------------------------------------------------
       # Identifier QC
       # ---------------------------------------------------------
       - name: Check HGNC identifiers
@@ -300,32 +300,33 @@ jobs:
         run: |
           set -euo pipefail
           output_dir="datasources/hgnc/recentData"
-          pattern='^HGNC:[0-9]+$'
+          pri_pattern='^HGNC:[0-9]+$'
+          mapping_pri_pattern='^(HGNC:[0-9]+|WITHDRAWN)$'
 
           tail -n +2 "$output_dir/HGNC_priIDs.tsv" | cut -f1 | tr -d '\r' > primary_ids.txt
           tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f1 | tr -d '\r' > mapping_primary_ids.txt
           tail -n +2 "$output_dir/HGNC_secID2priID.tsv" | cut -f2 | tr -d '\r' > secondary_ids.txt
 
-          if grep -nvE "$pattern" primary_ids.txt > invalid_primary.txt; then
+          if grep -nvE "$pri_pattern" primary_ids.txt > invalid_primary.txt; then
             echo "ERROR: Invalid primary HGNC IDs:"
             head -n 50 invalid_primary.txt
             exit 1
           fi
 
-          if grep -nvE "$pattern" mapping_primary_ids.txt > invalid_mapping_primary.txt; then
+          if grep -nvE "$mapping_pri_pattern" mapping_primary_ids.txt > invalid_mapping_primary.txt; then
             echo "ERROR: Invalid mapping primary IDs:"
             head -n 50 invalid_mapping_primary.txt
             exit 1
           fi
 
-          if grep -nvE "$pattern" secondary_ids.txt > invalid_secondary.txt; then
+          if grep -nvE "$pri_pattern" secondary_ids.txt > invalid_secondary.txt; then
             echo "ERROR: Invalid secondary HGNC IDs:"
             head -n 50 invalid_secondary.txt
             exit 1
           fi
 
           echo "All HGNC IDs have the expected format."
-
+          
       # ---------------------------------------------------------
       # Cross-check primary IDs
       # ---------------------------------------------------------
