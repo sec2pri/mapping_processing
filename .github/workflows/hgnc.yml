@@ -384,13 +384,18 @@ jobs:
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
           HGNC_ID=$(awk -F '\t' '$1 == "HGNC" {print $10}' datasources.tsv)
 
-          # Strip leading '^' and trailing '$' anchors to avoid invalid nested regex syntax
+          # Strip leading '^' and trailing '$' anchors
           CLEAN_HGNC_ID=$(echo "$HGNC_ID" | sed 's/^\^//; s/\$$//')
 
           tail -n +2 "$new" | awk -F '\t' '{print $1}' > column1.txt
           tail -n +2 "$new" | awk -F '\t' '{print $2}' > column2.txt
 
-          pattern="^(${CLEAN_HGNC_ID}|WITHDRAWN)$"
+          # Allow HGNC: prefix for CURIEs as well as WITHDRAWN entries
+          if [[ "$CLEAN_HGNC_ID" != HGNC:* ]]; then
+            pattern="^(HGNC:${CLEAN_HGNC_ID}|${CLEAN_HGNC_ID}|WITHDRAWN)$"
+          else
+            pattern="^(${CLEAN_HGNC_ID}|WITHDRAWN)$"
+          fi
 
           if grep -q -v -E "$pattern" column1.txt; then
             echo "Error: At least one line in primary column does not match pattern ($pattern)."
@@ -432,7 +437,6 @@ jobs:
             echo "COUNT=0" >> $GITHUB_ENV
             echo "PERCENTAGE=0.00" >> $GITHUB_ENV
           fi
-
       # ---------------------------------------------------------
       # Upload Artifacts
       # ---------------------------------------------------------
