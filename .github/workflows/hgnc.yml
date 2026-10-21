@@ -368,7 +368,7 @@ jobs:
 
           echo "SSSOM check passed."
 
-      # ---------------------------------------------------------
+# ---------------------------------------------------------
       # RegEx and Diff test vs Zenodo Baseline
       # ---------------------------------------------------------
       - name: RegEx and Diff test
@@ -384,10 +384,13 @@ jobs:
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
           HGNC_ID=$(awk -F '\t' '$1 == "HGNC" {print $10}' datasources.tsv)
 
+          # Strip leading '^' and trailing '$' anchors to avoid invalid nested regex syntax
+          CLEAN_HGNC_ID=$(echo "$HGNC_ID" | sed 's/^\^//; s/\$$//')
+
           tail -n +2 "$new" | awk -F '\t' '{print $1}' > column1.txt
           tail -n +2 "$new" | awk -F '\t' '{print $2}' > column2.txt
 
-          pattern="^($HGNC_ID|WITHDRAWN)$"
+          pattern="^(${CLEAN_HGNC_ID}|WITHDRAWN)$"
 
           if grep -q -v -E "$pattern" column1.txt; then
             echo "Error: At least one line in primary column does not match pattern ($pattern)."
