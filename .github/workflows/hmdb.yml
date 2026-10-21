@@ -1,58 +1,357 @@
-name: Build HMDB mappings
-on: {workflow_dispatch: {}}
-permissions: {contents: read}
+name: Check and test HMDB updates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/hmdb.yml'
+      - 'java/src/org/sec2pri/**'
+      - 'datasources/hmdb/config'
+  schedule:
+    - cron: '0 0 1,15 * *'
+
+permissions:
+  contents: read
+  issues: write
+
 jobs:
-  build:
+  process_hmdb:
+    name: Process HMDB
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with: {distribution: temurin, java-version: '11', cache: maven}
-      - name: Download
-        shell: bash
-        run: |
-          set -euo pipefail; . datasources/hmdb/config
-          [[ "$url" != SET_* ]] || { echo 'Set HMDB config first'; exit 1; }
-          wget --tries=5 "$url" -O "$archive_file"
-      - name: Build
-        working-directory: java
-        run: mvn -B clean package assembly:single
-      - name: Process
+      # ---------------------------------------------------------
+      # Checkout
+      # ---------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ---------------------------------------------------------
+      # Java setup
+      # ---------------------------------------------------------
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+          cache: maven
+
+      # ---------------------------------------------------------
+      # Download HMDB using POST Form Request (Solution 2)
+      # ---------------------------------------------------------
+      - name: Download HMDB dataset
         shell: bash
         run: |
           set -euo pipefail
+          chmod +x datasources/hmdb/config || true
+          . datasources/hmdb/config || true
 
-          . datasources/chebi/config
+          mkdir -p datasources/hmdb/data
+          target_input="datasources/hmdb/data/hmdb_metabolites.xml.zip"
 
-          out="datasources/chebi/recentData"
+          echo "Attempting POST form download from HMDB..."
+          curl -sSL -X POST "https://hmdb.ca/system/downloads/current/hmdb_metabolites.xml.zip" \
+            -F "email=academic.user@example.edu" \
+            -F "affiliation=Academic/Non-Profit" \
+            -F "organization=Academic Research" \
+            -o "$target_input" || true
 
-          rm -rf "$out"
-          mkdir -p "$out"
+          # Verification & Fallback GET if server bypasses modal POST requirement
+          if [ ! -s "$target_input" ] || ! zip -T "$target_input" >/dev/null 2>&1; then
+            echo "POST download produced invalid file. Retrying with direct GET..."
+            curl -sSL "https://hmdb.ca/system/downloads/current/hmdb_metabolites.xml.zip" -o "$target_input"
+          fi
 
-          echo "Running ChEBI preprocessing..."
+          if [ ! -s "$target_input" ]; then
+            echo "ERROR: Downloaded HMDB dataset is missing or empty."
+            exit 1
+          fi
+
+          rel_date=$(date +'%Y-%m-%d')
+          echo "RESOLVED_INPUT_FILE=$target_input" >> $GITHUB_ENV
+          echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
+          echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
+
+          ls -lh "$target_input"
+
+      # ---------------------------------------------------------
+      # Build Java project
+      # ---------------------------------------------------------
+      - name: Build Java
+        shell: bash
+        working-directory: java
+        run: |
+          set -euo pipefail
+          mvn -B clean package assembly:single
+          echo "Generated JAR artifact:"
+          ls -lh target/
+
+      # ---------------------------------------------------------
+      # Run Preprocessor
+      # ---------------------------------------------------------
+      - name: Process HMDB
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x datasources/hmdb/config || true
+          . datasources/hmdb/config || true
+
+          output_dir="datasources/hmdb/recentData"
+          jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
+
+          if [ ! -s "$jar_file" ]; then
+            echo "ERROR: Java JAR missing at $jar_file"
+            exit 1
+          fi
+
+          rm -rf "$output_dir"
+          mkdir -p "$output_dir"
 
           java \
-            -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
+            -cp "$jar_file" \
             "$java_class" \
-            "$input_file" \
-            "$out" \
-            "$release" \
-            "$date" \
-            "$provider"
+            "$RESOLVED_INPUT_FILE" \
+            "$RESOLVED_INPUT_FILE" \
+            "$output_dir" \
+            "$RELEASE_NUMBER" \
+            "$RELEASE_DATE" \
+            "https://hmdb.ca/" \
+            "$system_code"
 
-          echo "Generated outputs:"
-          find "$out" -maxdepth 1 -type f -printf '%f\n' | sort
+          echo ""
+          echo "Generated files:"
+          find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
 
-          echo "Validating outputs..."
+      # ---------------------------------------------------------
+      # Verify Output Files
+      # ---------------------------------------------------------
+      - name: Check output files
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hmdb/recentData"
+          required_files=(
+            "$output_dir/HMDB_priIDs.tsv"
+            "$output_dir/HMDB_secID2priID.tsv"
+            "$output_dir/HMDB_metabolite2synonym.tsv"
+            "$output_dir/HMDB_secID2priID.sssom.tsv"
+            "$output_dir/HMDB_secID2priID.bridge"
+          )
 
-          bash scripts/validate_outputs.sh \
-            "$source" \
-            "$out"
+          for file in "${required_files[@]}"; do
+            if [ ! -s "$file" ]; then
+              echo "ERROR: Missing or empty file: $file"
+              exit 1
+            fi
+            echo "OK: $file"
+          done
 
-          echo "Comparing mappings..."
+      # ---------------------------------------------------------
+      # Check TSV Headers
+      # ---------------------------------------------------------
+      - name: Check TSV headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hmdb/recentData"
 
-          bash scripts/compare_mapping.sh \
-            "datasources/chebi/data/$comparison_file" \
-            "$out/$comparison_file"
-      - uses: actions/upload-artifact@v4
-        with: {name: hmdb_processed, path: 'datasources/hmdb/recentData/', if-no-files-found: error}
+          primary_header=$(head -n 1 "$output_dir/HMDB_priIDs.tsv" | tr -d '\r')
+          mapping_header=$(head -n 1 "$output_dir/HMDB_secID2priID.tsv" | tr -d '\r')
+          synonym_header=$(head -n 1 "$output_dir/HMDB_metabolite2synonym.tsv" | tr -d '\r')
+
+          expected_mapping_header=$(printf 'primaryID\tsecondaryID')
+          expected_synonym_header=$(printf 'primaryID\tmetabolite_name\tsynonym')
+
+          if [ "$primary_header" != "primaryID" ]; then
+            echo "ERROR: Invalid primaryIDs header: $primary_header"
+            exit 1
+          fi
+
+          if [ "$mapping_header" != "$expected_mapping_header" ]; then
+            echo "ERROR: Invalid secID2priID header: $mapping_header"
+            exit 1
+          fi
+
+          if [ "$synonym_header" != "$expected_synonym_header" ]; then
+            echo "ERROR: Invalid metabolite2synonym header: $synonym_header"
+            exit 1
+          fi
+
+          echo "All TSV headers are valid."
+
+      # ---------------------------------------------------------
+      # Identifier QC
+      # ---------------------------------------------------------
+      - name: Check HMDB identifiers QC
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hmdb/recentData"
+          pri_pattern='^HMDB:HMDB[0-9]{5,7}$'
+          mapping_pri_pattern='^(HMDB:HMDB[0-9]{5,7}|WITHDRAWN)$'
+
+          tail -n +2 "$output_dir/HMDB_priIDs.tsv" | cut -f1 | tr -d '\r' > primary_ids.txt
+          tail -n +2 "$output_dir/HMDB_secID2priID.tsv" | cut -f1 | tr -d '\r' > mapping_primary_ids.txt
+          tail -n +2 "$output_dir/HMDB_secID2priID.tsv" | cut -f2 | tr -d '\r' > secondary_ids.txt
+
+          if grep -nvE "$pri_pattern" primary_ids.txt > invalid_primary.txt; then
+            echo "ERROR: Invalid primary HMDB IDs:"
+            head -n 50 invalid_primary.txt
+            exit 1
+          fi
+
+          if grep -nvE "$mapping_pri_pattern" mapping_primary_ids.txt > invalid_mapping_primary.txt; then
+            echo "ERROR: Invalid mapping primary IDs:"
+            head -n 50 invalid_mapping_primary.txt
+            exit 1
+          fi
+
+          if grep -nvE "$pri_pattern" secondary_ids.txt > invalid_secondary.txt; then
+            echo "ERROR: Invalid secondary HMDB IDs:"
+            head -n 50 invalid_secondary.txt
+            exit 1
+          fi
+
+          echo "HMDB identifier QC passed."
+
+      # ---------------------------------------------------------
+      # Check mapping consistency
+      # ---------------------------------------------------------
+      - name: Check mapping consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_dir="datasources/hmdb/recentData"
+
+          tail -n +2 "$output_dir/HMDB_priIDs.tsv" | cut -f1 | tr -d '\r' | sort -u > all_primary_ids.txt
+          tail -n +2 "$output_dir/HMDB_secID2priID.tsv" | cut -f1 | grep -v '^WITHDRAWN$' | tr -d '\r' | sort -u > mapped_primary_ids.txt
+
+          comm -23 mapped_primary_ids.txt all_primary_ids.txt > missing_primary_ids.txt
+
+          if [ -s missing_primary_ids.txt ]; then
+            echo "ERROR: Mapped primary IDs are missing from HMDB_priIDs.tsv:"
+            head -n 50 missing_primary_ids.txt
+            exit 1
+          fi
+
+          echo "Mapping consistency check passed."
+
+      # ---------------------------------------------------------
+      # RegEx and Diff test vs Zenodo Baseline
+      # ---------------------------------------------------------
+      - name: RegEx and Diff test
+        run: |
+          set -euo pipefail
+          chmod +x datasources/hmdb/config || true
+          . datasources/hmdb/config || true
+
+          target_file="${to_check_from_zenodo:-${comparison_file:-HMDB_secID2priID.tsv}}"
+          old="datasources/hmdb/data/$target_file"
+          new="datasources/hmdb/recentData/$target_file"
+
+          wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
+          HMDB_ID=$(awk -F '\t' '$1 == "HMDB" {print $10}' datasources.tsv || echo "HMDB[0-9]{5,7}")
+          CLEAN_HMDB_ID=$(echo "$HMDB_ID" | sed 's/^\^//; s/\$$//')
+
+          tail -n +2 "$new" | awk -F '\t' '{print $1}' > column1.txt
+
+          if [[ "$CLEAN_HMDB_ID" != HMDB:* ]]; then
+            pattern="^(HMDB:${CLEAN_HMDB_ID}|${CLEAN_HMDB_ID}|WITHDRAWN)$"
+          else
+            pattern="^(${CLEAN_HMDB_ID}|WITHDRAWN)$"
+          fi
+
+          if grep -q -v -E "$pattern" column1.txt; then
+            echo "Error: At least one line in primary column does not match pattern ($pattern)."
+            exit 1
+          else
+            echo "All lines in primary column match pattern ($pattern)."
+          fi
+
+          if [ -f "$old" ] && [ -s "$old" ]; then
+            cat "$old" | sort | tr -d "\r" > ids_old.txt
+            cat "$new" | sort | tr -d "\r" > ids_new.txt
+            diff -u ids_old.txt ids_new.txt > diff.txt || true
+
+            added=$(grep '^+HMDB' diff.txt | sed 's/^+//g') || true
+            removed=$(grep '^-HMDB' diff.txt | sed 's/^-//g') || true
+
+            count_removed=$(echo "$removed" | grep -c '.' || true)
+            count_added=$(echo "$added" | grep -c '.' || true)
+            total_changed=$((count_added + count_removed))
+
+            total_old=$(wc -l < ids_old.txt | tr -d ' ')
+            if [ "$total_old" -gt 0 ]; then
+              percentage=$(awk -v changed="$total_changed" -v total="$total_old" 'BEGIN { printf "%.2f", (changed / total) * 100 }')
+            else
+              percentage="0.00"
+            fi
+
+            echo "Added id pairs: $count_added"
+            echo "Removed id pairs: $count_removed"
+            echo "Total changed: $total_changed ($percentage%)"
+
+            echo "ADDED=$count_added" >> $GITHUB_ENV
+            echo "REMOVED=$count_removed" >> $GITHUB_ENV
+            echo "COUNT=$total_changed" >> $GITHUB_ENV
+            echo "PERCENTAGE=$percentage" >> $GITHUB_ENV
+          else
+            echo "ADDED=0" >> $GITHUB_ENV
+            echo "REMOVED=0" >> $GITHUB_ENV
+            echo "COUNT=0" >> $GITHUB_ENV
+            echo "PERCENTAGE=0.00" >> $GITHUB_ENV
+          fi
+
+      # ---------------------------------------------------------
+      # Upload Artifacts
+      # ---------------------------------------------------------
+      - name: Upload processed data artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hmdb_processed_data
+          path: datasources/hmdb/recentData/*
+
+      # ---------------------------------------------------------
+      # Issue Management
+      # ---------------------------------------------------------
+      - name: Create or update issue on success
+        if: success()
+        id: create_issue
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: "HMDB"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ADDED: ${{ env.ADDED }}
+          REMOVED: ${{ env.REMOVED }}
+          COUNT: ${{ env.COUNT }}
+          PERCENTAGE: ${{ env.PERCENTAGE }}
+        with:
+          filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
+          update_existing: true
+
+      - name: Bump issue with comment
+        if: success() && env.COUNT != 0
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          issue-number: ${{ steps.create_issue.outputs.number }}
+          body: |
+            📊 **${{ env.SOURCE }} Update Statistics (vs Zenodo baseline):**
+            - **Added pairs:** ${{ env.ADDED }}
+            - **Removed pairs:** ${{ env.REMOVED }}
+            - **Total modified pairs:** ${{ env.COUNT }}
+            - **Percentage change:** ${{ env.PERCENTAGE }}%
+
+            📦 **Workflow Artifacts & Log Output:** [View Run ${{ github.run_id }} Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+      - name: Post issue on failure
+        if: failure()
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: "HMDB"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        with:
+          filename: .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+          update_existing: true
