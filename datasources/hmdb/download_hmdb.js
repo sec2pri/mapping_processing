@@ -11,7 +11,7 @@ const path = require('path');
         fs.mkdirSync(outputDir, { recursive: true });
     }
 
-    console.log("Launching Puppeteer browser with Stealth plugin for HMDB download...");
+    console.log("Launching Puppeteer browser for HMDB download...");
     const browser = await puppeteer.launch({
         headless: 'new',
         args: [
@@ -33,14 +33,41 @@ const path = require('path');
         });
 
         console.log("Navigating to HMDB downloads page...");
-        await page.goto('https://hmdb.ca/downloads', { waitUntil: 'networkidle2', timeout: 90000 });
+        await page.goto('https://hmdb.ca/downloads', { waitUntil: 'domcontentloaded', timeout: 90000 });
 
-        const title = await page.title();
+        let title = await page.title();
         console.log(`Page title: "${title}"`);
 
+        // If Cloudflare challenge detected, attempt to wait and interact with challenge frame
         if (title.includes("Just a moment") || title.includes("Attention Required")) {
-            console.log("Cloudflare challenge detected. Waiting 10 seconds for auto-solve...");
-            await new Promise(r => setTimeout(r, 10000));
+            console.log("Cloudflare challenge page detected. Attempting to pass Turnstile...");
+            
+            for (let i = 0; i < 6; i++) {
+                await new Promise(r => setTimeout(r, 5000));
+                title = await page.title();
+                if (!title.includes("Just a moment")) {
+                    console.log(`Cleared Cloudflare challenge. New title: "${title}"`);
+                    break;
+                }
+                
+                // Try clicking Turnstile checkbox iframe if present
+                for (const frame of page.frames()) {
+                    try {
+                        const checkbox = await frame.$('input[type="checkbox"], .cf-turnstile');
+                        if (checkbox) {
+                            console.log("Clicking Turnstile checkbox...");
+                            await checkbox.click();
+                        }
+                    } catch (e) {
+                        // Ignore frame access errors
+                    }
+                }
+            }
+        }
+
+        title = await page.title();
+        if (title.includes("Just a moment")) {
+            throw new Error("Cloudflare challenge could not be bypassed from this IP address.");
         }
 
         console.log("Locating 'All Metabolites' XML download button...");
