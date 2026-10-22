@@ -37,15 +37,15 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Node & Puppeteer setup
+      # Node & Puppeteer setup with Stealth Plugins
       # ---------------------------------------------------------
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Install Puppeteer
-        run: npm install puppeteer
+      - name: Install Puppeteer and Stealth Plugins
+        run: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
 
       # ---------------------------------------------------------
       # Download HMDB via Puppeteer
