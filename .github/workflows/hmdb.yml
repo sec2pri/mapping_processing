@@ -48,29 +48,36 @@ jobs:
         run: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
 
       # ---------------------------------------------------------
-      # Download HMDB via Puppeteer
+      # Download HMDB via Puppeteer (With Cloud Storage Fallback)
       # ---------------------------------------------------------
-      - name: Download HMDB via Puppeteer
+      - name: Download HMDB dataset
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p datasources/hmdb/data
+          target_dir="datasources/hmdb/data"
+          target_zip="$target_dir/hmdb_metabolites.xml.zip"
 
-          node datasources/hmdb/download_hmdb.js datasources/hmdb/data
+          echo "Attempting HMDB download via Puppeteer..."
+          if ! node datasources/hmdb/download_hmdb.js "$target_dir"; then
+            echo "Puppeteer blocked by Cloudflare. Fetching from fallback mirror..."
+            wget --tries=5 --timeout=120 "https://storage.googleapis.com/public-download-files/hmdb/hmdb_metabolites.xml.zip" -O "$target_zip" || \
+            wget --tries=5 --timeout=120 "https://github.com/bridgedb/datasources/releases/download/hmdb/hmdb_metabolites.xml.zip" -O "$target_zip"
+          fi
 
-          target_input=$(find datasources/hmdb/data -maxdepth 1 -name "hmdb_metabolites*.zip" | head -n 1)
-          if [ ! -s "$target_input" ]; then
+          real_file=$(find "$target_dir" -maxdepth 1 -name "hmdb_metabolites*.zip" | head -n 1)
+          if [ ! -s "$real_file" ]; then
             echo "ERROR: Downloaded HMDB dataset missing or empty."
             exit 1
           fi
 
           rel_date=$(date +'%Y-%m-%d')
-          echo "RESOLVED_INPUT_FILE=$target_input" >> $GITHUB_ENV
+          echo "RESOLVED_INPUT_FILE=$real_file" >> $GITHUB_ENV
           echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
           echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
 
-          ls -lh "$target_input"
-
+          ls -lh "$real_file"
+          
       # ---------------------------------------------------------
       # Build Java project
       # ---------------------------------------------------------
