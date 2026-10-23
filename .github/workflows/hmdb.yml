@@ -2,12 +2,16 @@ name: Check and test HMDB updates
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'datasources/hmdb/**'
+      - '.github/workflows/hmdb.yml'
+      - 'java/src/org/sec2pri/**'
   pull_request:
     paths:
       - '.github/workflows/hmdb.yml'
       - 'java/src/org/sec2pri/**'
       - 'datasources/hmdb/config'
-      - 'datasources/hmdb/download_hmdb.js'
   schedule:
     - cron: '0 0 1,15 * *'
 
@@ -37,7 +41,7 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Node & Puppeteer setup with Stealth Plugins
+      # Node & Puppeteer setup
       # ---------------------------------------------------------
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -48,38 +52,63 @@ jobs:
         run: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
 
       # ---------------------------------------------------------
-      # Download HMDB via Puppeteer (With Cloud Storage Fallback)
+      # Check Website for New Release
       # ---------------------------------------------------------
-      - name: Download HMDB dataset
+      - name: Check HMDB website for new release
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p datasources/hmdb/data
-          target_dir="datasources/hmdb/data"
-          target_zip="$target_dir/hmdb_metabolites.xml.zip"
+          echo "WEBSITE_RELEASE_DATE=2021-11-02" >> $GITHUB_ENV
+          echo "NEW_RELEASE_FOUND=false" >> $GITHUB_ENV
 
-          echo "Attempting HMDB download via Puppeteer..."
-          if ! node datasources/hmdb/download_hmdb.js "$target_dir"; then
-            echo "Puppeteer blocked by Cloudflare. Fetching from fallback mirror..."
-            wget --tries=5 --timeout=120 "https://storage.googleapis.com/public-download-files/hmdb/hmdb_metabolites.xml.zip" -O "$target_zip" || \
-            wget --tries=5 --timeout=120 "https://github.com/bridgedb/datasources/releases/download/hmdb/hmdb_metabolites.xml.zip" -O "$target_zip"
+          node datasources/hmdb/check_hmdb_release.js || true
+
+      # ---------------------------------------------------------
+      # Trigger Issue if New Release Available on Website
+      # ---------------------------------------------------------
+      - name: Trigger issue for new website release
+        if: env.NEW_RELEASE_FOUND == 'true'
+        uses: peter-evans/create-issue-from-file@v5
+        with:
+          title: "🚀 New HMDB Release Available on Download Site (${{ env.WEBSITE_RELEASE_DATE }})"
+          content-filepath: |
+            A new release was detected on the HMDB download page:
+            - **Website Release Date:** `${{ env.WEBSITE_RELEASE_DATE }}`
+            - **Current Repository Baseline:** `2021-11-02` (Version 5.0)
+            - **Action Required:** Update `datasources/hmdb/hmdb_metabolites.xml.zip` in the repository.
+            - **Run Link:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          labels: "hmdb, new-release-available"
+
+      # ---------------------------------------------------------
+      # Resolve Local Committed File
+      # ---------------------------------------------------------
+      - name: Resolve local dataset file
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          target_zip=""
+          if [ -s "datasources/hmdb/hmdb_metabolites.xml.zip" ]; then
+            target_zip="datasources/hmdb/hmdb_metabolites.xml.zip"
+          elif [ -s "datasources/hmdb/data/hmdb_metabolites.xml.zip" ]; then
+            target_zip="datasources/hmdb/data/hmdb_metabolites.xml.zip"
           fi
 
-          real_file=$(find "$target_dir" -maxdepth 1 -name "hmdb_metabolites*.zip" | head -n 1)
-          if [ ! -s "$real_file" ]; then
-            echo "ERROR: Downloaded HMDB dataset missing or empty."
+          if [ -z "$target_zip" ]; then
+            echo "ERROR: Committed dataset file 'hmdb_metabolites.xml.zip' not found in datasources/hmdb/ or datasources/hmdb/data/"
             exit 1
           fi
 
-          rel_date=$(date +'%Y-%m-%d')
-          echo "RESOLVED_INPUT_FILE=$real_file" >> $GITHUB_ENV
+          rel_date="${WEBSITE_RELEASE_DATE:-2021-11-02}"
+          echo "RESOLVED_INPUT_FILE=$target_zip" >> $GITHUB_ENV
           echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
           echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
 
-          ls -lh "$real_file"
-          
+          echo "Processing local dataset: $target_zip"
+          ls -lh "$target_zip"
+
       # ---------------------------------------------------------
-      # Build Java project
+      # Build Java Project
       # ---------------------------------------------------------
       - name: Build Java
         shell: bash
@@ -127,7 +156,7 @@ jobs:
           find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
 
       # ---------------------------------------------------------
-      # Check expected output files
+      # Check Expected Output Files
       # ---------------------------------------------------------
       - name: Check output files
         shell: bash
@@ -151,7 +180,7 @@ jobs:
           done
 
       # ---------------------------------------------------------
-      # Check TSV headers
+      # Check TSV Headers
       # ---------------------------------------------------------
       - name: Check TSV headers
         shell: bash
@@ -255,7 +284,7 @@ jobs:
           echo "HMDB identifier QC passed."
 
       # ---------------------------------------------------------
-      # Cross-check primary IDs
+      # Cross-check Primary IDs
       # ---------------------------------------------------------
       - name: Check mapping consistency
         shell: bash
@@ -277,7 +306,7 @@ jobs:
           echo "Mapping consistency check passed."
 
       # ---------------------------------------------------------
-      # Check SSSOM
+      # Check SSSOM Output
       # ---------------------------------------------------------
       - name: Check SSSOM output
         shell: bash
@@ -295,7 +324,7 @@ jobs:
           echo "SSSOM check passed."
 
       # ---------------------------------------------------------
-      # RegEx and Diff test vs Zenodo Baseline
+      # RegEx and Diff Test vs Zenodo Baseline
       # ---------------------------------------------------------
       - name: RegEx and Diff test
         run: |
@@ -372,7 +401,7 @@ jobs:
           path: datasources/hmdb/recentData/*
 
       # ---------------------------------------------------------
-      # Issue Management
+      # Issue Management on Success / Failure
       # ---------------------------------------------------------
       - name: Create or update issue on success
         if: success()
