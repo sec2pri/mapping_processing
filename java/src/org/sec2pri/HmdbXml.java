@@ -27,7 +27,7 @@ public class HmdbXml {
         String provider    = args.length > 5 ? args[5] : "https://hmdb.ca/";
         String sysCode     = args.length > 6 ? args[6] : "Ch";
 
-        SourceConfig config = new SourceConfig("HMDB", sysCode, releaseVer, releaseDate, provider, "HMDB_metabolite2synonym.tsv");
+        SourceConfig config = new SourceConfig("HMDB", sysCode, releaseVer, releaseDate, provider, "HMDB_name2synonym.tsv");
         MappingData mappingData = new MappingData();
 
         try (InputStream fileStream = new FileInputStream(inputFile);
@@ -110,7 +110,7 @@ public class HmdbXml {
                                         );
                                     } else {
                                         mappingData.getPrimaryIds().add(primaryId);
-                                        
+
                                         MappingData.Entity entity = mappingData.getEntities().computeIfAbsent(
                                             primaryId, MappingData.Entity::new
                                         );
