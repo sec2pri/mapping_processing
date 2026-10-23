@@ -52,6 +52,17 @@ jobs:
         run: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
 
       # ---------------------------------------------------------
+      # Python & gdown setup
+      # ---------------------------------------------------------
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install gdown
+        run: pip install --quiet gdown
+
+      # ---------------------------------------------------------
       # Check Website for New Release
       # ---------------------------------------------------------
       - name: Check HMDB website for new release
@@ -75,27 +86,28 @@ jobs:
             A new release was detected on the HMDB download page:
             - **Website Release Date:** `${{ env.WEBSITE_RELEASE_DATE }}`
             - **Current Repository Baseline:** `2021-11-02` (Version 5.0)
-            - **Action Required:** Update `datasources/hmdb/hmdb_metabolites.xml.zip` in the repository.
+            - **Action Required:** Update the Google Drive dataset file and update the File ID in repo secrets/config.
             - **Run Link:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           labels: "hmdb, new-release-available"
 
       # ---------------------------------------------------------
-      # Resolve Local Committed File
+      # Download Dataset from Google Drive via gdown
       # ---------------------------------------------------------
-      - name: Resolve local dataset file
+      - name: Download HMDB dataset from Google Drive
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p datasources/hmdb/data
+          target_zip="datasources/hmdb/data/hmdb_metabolites.xml.zip"
 
-          target_zip=""
-          if [ -s "datasources/hmdb/hmdb_metabolites.xml.zip" ]; then
-            target_zip="datasources/hmdb/hmdb_metabolites.xml.zip"
-          elif [ -s "datasources/hmdb/data/hmdb_metabolites.xml.zip" ]; then
-            target_zip="datasources/hmdb/data/hmdb_metabolites.xml.zip"
-          fi
+          # Use secret HMDB_GDRIVE_FILE_ID or replace 'YOUR_GOOGLE_DRIVE_FILE_ID' directly below
+          GDRIVE_FILE_ID="${{ secrets.HMDB_GDRIVE_FILE_ID || 'YOUR_GOOGLE_DRIVE_FILE_ID' }}"
 
-          if [ -z "$target_zip" ]; then
-            echo "ERROR: Committed dataset file 'hmdb_metabolites.xml.zip' not found in datasources/hmdb/ or datasources/hmdb/data/"
+          echo "Downloading HMDB dataset from Google Drive..."
+          gdown "https://drive.google.com/uc?id=${GDRIVE_FILE_ID}" -O "$target_zip"
+
+          if [ ! -s "$target_zip" ]; then
+            echo "ERROR: Downloaded HMDB dataset from Google Drive is missing or empty."
             exit 1
           fi
 
@@ -104,7 +116,7 @@ jobs:
           echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
           echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
 
-          echo "Processing local dataset: $target_zip"
+          echo "Downloaded dataset details:"
           ls -lh "$target_zip"
 
       # ---------------------------------------------------------
