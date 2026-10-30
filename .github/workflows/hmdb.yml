@@ -166,9 +166,9 @@ jobs:
           echo ""
           echo "Generated files:"
           find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
-
+          
       # ---------------------------------------------------------
-      # Check Expected Output Files
+      # Check expected output files
       # ---------------------------------------------------------
       - name: Check output files
         shell: bash
@@ -178,7 +178,7 @@ jobs:
           required_files=(
             "$output_dir/HMDB_priIDs.tsv"
             "$output_dir/HMDB_secID2priID.tsv"
-            "$output_dir/HMDB_metabolite2synonym.tsv"
+            "$output_dir/HMDB_name2synonym.tsv"
             "$output_dir/HMDB_secID2priID.sssom.tsv"
             "$output_dir/HMDB_secID2priID.bridge"
           )
