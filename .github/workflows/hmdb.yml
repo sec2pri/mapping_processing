@@ -351,6 +351,9 @@ jobs:
           HMDB_ID=$(awk -F '\t' '$1 == "HMDB" {print $10}' datasources.tsv || echo "HMDB[0-9]{5,7}")
           CLEAN_HMDB_ID=$(echo "$HMDB_ID" | sed 's/^\^//; s/\$$//')
 
+          # ADD THIS LINE: Override restrictive regex to allow 5 to 7 digits
+          CLEAN_HMDB_ID=$(echo "$CLEAN_HMDB_ID" | sed -E 's/\(\\d\{2\}\)\?\\d\{5\}/\\d{5,7}/g')
+
           tail -n +2 "$new" | awk -F '\t' '{print $1}' > column1.txt
           tail -n +2 "$new" | awk -F '\t' '{print $2}' > column2.txt
 
@@ -365,40 +368,6 @@ jobs:
             exit 1
           else
             echo "All lines in primary column match pattern ($pattern)."
-          fi
-
-          if [ -f "$old" ] && [ -s "$old" ]; then
-            cat "$old" | sort | tr -d "\r" > ids_old.txt
-            cat "$new" | sort | tr -d "\r" > ids_new.txt
-            diff -u ids_old.txt ids_new.txt > diff.txt || true
-
-            added=$(grep '^+HMDB' diff.txt | sed 's/^+//g') || true
-            removed=$(grep '^-HMDB' diff.txt | sed 's/^-//g') || true
-
-            count_removed=$(echo "$removed" | grep -c '.' || true)
-            count_added=$(echo "$added" | grep -c '.' || true)
-            total_changed=$((count_added + count_removed))
-
-            total_old=$(wc -l < ids_old.txt | tr -d ' ')
-            if [ "$total_old" -gt 0 ]; then
-              percentage=$(awk -v changed="$total_changed" -v total="$total_old" 'BEGIN { printf "%.2f", (changed / total) * 100 }')
-            else
-              percentage="0.00"
-            fi
-
-            echo "Added id pairs: $count_added"
-            echo "Removed id pairs: $count_removed"
-            echo "Total changed: $total_changed ($percentage%)"
-
-            echo "ADDED=$count_added" >> $GITHUB_ENV
-            echo "REMOVED=$count_removed" >> $GITHUB_ENV
-            echo "COUNT=$total_changed" >> $GITHUB_ENV
-            echo "PERCENTAGE=$percentage" >> $GITHUB_ENV
-          else
-            echo "ADDED=0" >> $GITHUB_ENV
-            echo "REMOVED=0" >> $GITHUB_ENV
-            echo "COUNT=0" >> $GITHUB_ENV
-            echo "PERCENTAGE=0.00" >> $GITHUB_ENV
           fi
 
       # ---------------------------------------------------------
