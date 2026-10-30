@@ -100,7 +100,6 @@ jobs:
           mkdir -p datasources/hmdb/data
           target_zip="datasources/hmdb/data/hmdb_metabolites.xml.zip"
 
-          # Use secret HMDB_GDRIVE_FILE_ID or replace 'YOUR_GOOGLE_DRIVE_FILE_ID' directly below
           GDRIVE_FILE_ID="${{ secrets.HMDB_GDRIVE_FILE_ID || 'YOUR_GOOGLE_DRIVE_FILE_ID' }}"
 
           echo "Downloading HMDB dataset from Google Drive..."
@@ -166,9 +165,9 @@ jobs:
           echo ""
           echo "Generated files:"
           find "$output_dir" -maxdepth 1 -type f -printf '%f\n' | sort
-          
+
       # ---------------------------------------------------------
-      # Check expected output files
+      # Check Expected Output Files
       # ---------------------------------------------------------
       - name: Check output files
         shell: bash
@@ -202,7 +201,7 @@ jobs:
 
           primary_header=$(head -n 1 "$output_dir/HMDB_priIDs.tsv" | tr -d '\r')
           mapping_header=$(head -n 1 "$output_dir/HMDB_secID2priID.tsv" | tr -d '\r')
-          synonym_header=$(head -n 1 "$output_dir/HMDB_metabolite2synonym.tsv" | tr -d '\r')
+          synonym_header=$(head -n 1 "$output_dir/HMDB_name2synonym.tsv" | tr -d '\r')
 
           expected_mapping_header=$(printf 'primaryID\tsecondaryID')
           expected_synonym_header=$(printf 'primaryID\tmetabolite_name\tsynonym')
@@ -218,7 +217,7 @@ jobs:
           fi
 
           if [ "$synonym_header" != "$expected_synonym_header" ]; then
-            echo "ERROR: Invalid metabolite2synonym header: $synonym_header"
+            echo "ERROR: Invalid name2synonym header: $synonym_header"
             exit 1
           fi
 
@@ -235,14 +234,14 @@ jobs:
 
           primary_count=$(tail -n +2 "$output_dir/HMDB_priIDs.tsv" | wc -l | tr -d ' ')
           mapping_count=$(tail -n +2 "$output_dir/HMDB_secID2priID.tsv" | wc -l | tr -d ' ')
-          synonym_count=$(tail -n +2 "$output_dir/HMDB_metabolite2synonym.tsv" | wc -l | tr -d ' ')
+          synonym_count=$(tail -n +2 "$output_dir/HMDB_name2synonym.tsv" | wc -l | tr -d ' ')
 
           echo "======================================"
           echo "HMDB output"
           echo "======================================"
           echo "Primary IDs:            $primary_count"
           echo "Secondary ID mappings:  $mapping_count"
-          echo "Metabolite/synonym map: $synonym_count"
+          echo "Name/synonym mappings:  $synonym_count"
           echo "======================================"
 
           if [ "$primary_count" -eq 0 ]; then
@@ -256,7 +255,7 @@ jobs:
           fi
 
           if [ "$synonym_count" -eq 0 ]; then
-            echo "ERROR: No metabolite/synonym mappings were generated."
+            echo "ERROR: No name/synonym mappings were generated."
             exit 1
           fi
 
