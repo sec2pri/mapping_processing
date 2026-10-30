@@ -51,7 +51,6 @@ public final class OutputWriter {
     private static void writeSssom(MappingData mappingData, SourceConfig config, File outputDir) throws IOException {
         File sssomFile = new File(outputDir, config.getSourceName() + "_secID2priID.sssom.tsv");
 
-        // Format mapping set ID and Title according to the standard pattern
         String mappingSetId = String.format("%s-sec2pri-%s-%s",
             config.getSourceName().toLowerCase(),
             config.getSystemCode(),
@@ -151,14 +150,12 @@ public final class OutputWriter {
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
             writer.write("primaryID\tsecondaryID\n");
             
-            // 1. Write active secondary to primary mapping pairs
             for (MappingPair pair : mappingData.getPairs()) {
                 if (isValidPrimaryId(pair.getPrimaryId(), config)) {
                     writer.write(pair.getPrimaryId() + "\t" + pair.getSecondaryId() + "\n");
                 }
             }
 
-            // 2. Write unreplaced withdrawn entries as WITHDRAWN -> secondaryID
             for (WithdrawnEntry entry : mappingData.getWithdrawnEntries()) {
                 writer.write(MappingData.WITHDRAWN + "\t" + entry.getSecondaryId() + "\n");
             }
