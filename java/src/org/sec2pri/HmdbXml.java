@@ -27,7 +27,15 @@ public class HmdbXml {
         String provider    = args.length > 5 ? args[5] : "https://hmdb.ca/";
         String sysCode     = args.length > 6 ? args[6] : "Ch";
 
-        SourceConfig config = new SourceConfig("HMDB", provider, releaseVer, releaseDate, sysCode, "HMDB_name2synonym.tsv");
+        // Correct constructor call in HmdbXml.java:
+        SourceConfig config = new SourceConfig(
+            "HMDB",                  // sourceName
+            sysCode,                 // systemCode ("Ch")
+            releaseVer,              // releaseVersion ("5.0")
+            releaseDate,             // releaseDate ("2021-11-02")
+            provider,                // provider ("https://hmdb.ca/")
+            "HMDB_name2synonym.tsv"  // synonymFileName
+        );
         MappingData mappingData = new MappingData();
 
         try (InputStream fileStream = new FileInputStream(inputFile);
