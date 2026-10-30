@@ -204,7 +204,7 @@ jobs:
           synonym_header=$(head -n 1 "$output_dir/HMDB_name2synonym.tsv" | tr -d '\r')
 
           expected_mapping_header=$(printf 'primaryID\tsecondaryID')
-          expected_synonym_header=$(printf 'primaryID\tmetabolite_name\tsynonym')
+          expected_synonym_header=$(printf 'primaryID\tname\tsynonym')
 
           if [ "$primary_header" != "primaryID" ]; then
             echo "ERROR: Invalid primaryIDs header: $primary_header"
