@@ -9,3 +9,6 @@ input_file=hmdb_metabolites.zip
 java_class=org.sec2pri.HmdbXml
 system_code=Ch
 comparison_file=HMDB_secID2priID.tsv
+name_header="metabolite_name"
+synonym_header="synonym"
+name2synonym_file="HMDB_name2synonym.tsv"
