@@ -27,7 +27,7 @@ public class HmdbXml {
         String provider    = args.length > 5 ? args[5] : "https://hmdb.ca/";
         String sysCode     = args.length > 6 ? args[6] : "Ch";
 
-        SourceConfig config = new SourceConfig("HMDB", sysCode, releaseVer, releaseDate, provider, "HMDB_name2synonym.tsv");
+        SourceConfig config = new SourceConfig("HMDB", provider, releaseVer, releaseDate, sysCode, "HMDB_name2synonym.tsv");
         MappingData mappingData = new MappingData();
 
         try (InputStream fileStream = new FileInputStream(inputFile);
