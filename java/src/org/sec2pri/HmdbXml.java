@@ -120,7 +120,7 @@ public class HmdbXml {
 
                                         for (String secId : secondaryIds) {
                                             mappingData.getPairs().add(
-                                                new MappingPair(primaryId, secId, "semapv:replace", "replaced by")
+                                                new MappingPair(secId, primaryId, "semapv:replace", "replaced by")
                                             );
                                         }
 
