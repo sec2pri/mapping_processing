@@ -26,11 +26,15 @@ public final class ChebiSdf {
         MappingData data = parseSdf(sdfFile);
         parseSecondaryIds(secIdsFile, data);
 
-        OutputWriter.writeAll(
-            data,
-            new SourceConfig("ChEBI", "Ce", version, "CHEBI", date, provider),
-            outputDir
+        SourceConfig config = new SourceConfig(
+            "ChEBI",
+            version,
+            date,
+            provider,
+            "Ce",
+            "CHEBI"
         );
+        OutputWriter.writeAll(data, config, outputDir);
     }
 
     static MappingData parseSdf(File file) throws IOException {
