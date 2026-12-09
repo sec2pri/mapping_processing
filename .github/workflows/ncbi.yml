@@ -14,6 +14,8 @@ jobs:
           set -euo pipefail; . datasources/ncbi/config
           wget --tries=5 "$gene_history_url" -O "$gene_history_file"
           wget --tries=5 "$gene_info_url" -O "$gene_info_file"
+          release_date=$(bash scripts/remote_modified_date.sh "$gene_history_url" "$gene_info_url")
+          echo "RELEASE_DATE=$release_date" >> "$GITHUB_ENV"
       - name: Build
         working-directory: java
         run: mvn -B clean package assembly:single
@@ -22,22 +24,23 @@ jobs:
         run: |
           set -euo pipefail
 
-          . datasources/chebi/config
+          . datasources/ncbi/config
 
-          out="datasources/chebi/recentData"
+          out="datasources/ncbi/recentData"
 
           rm -rf "$out"
           mkdir -p "$out"
 
-          echo "Running ChEBI preprocessing..."
+          echo "Running NCBI preprocessing..."
 
           java \
             -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
             "$java_class" \
-            "$input_file" \
+            "$gene_history_file" \
+            "$gene_info_file" \
             "$out" \
             "$release" \
-            "$date" \
+            "$RELEASE_DATE" \
             "$provider"
 
           echo "Generated outputs:"
@@ -52,7 +55,7 @@ jobs:
           echo "Comparing mappings..."
 
           bash scripts/compare_mapping.sh \
-            "datasources/chebi/data/$comparison_file" \
+            "datasources/ncbi/data/$comparison_file" \
             "$out/$comparison_file"
       - uses: actions/upload-artifact@v4
         with: {name: ncbi_processed, path: 'datasources/ncbi/recentData/', if-no-files-found: error}

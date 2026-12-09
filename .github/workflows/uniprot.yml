@@ -15,6 +15,8 @@ jobs:
           wget --tries=5 "$fasta_url" -O "$fasta_file"
           wget --tries=5 "$deleted_url" -O "$deleted_file"
           wget --tries=5 "$secondary_url" -O "$secondary_file"
+          release_date=$(bash scripts/remote_modified_date.sh "$fasta_url" "$deleted_url" "$secondary_url")
+          echo "RELEASE_DATE=$release_date" >> "$GITHUB_ENV"
       - name: Build
         working-directory: java
         run: mvn -B clean package assembly:single
@@ -23,22 +25,24 @@ jobs:
         run: |
           set -euo pipefail
 
-          . datasources/chebi/config
+          . datasources/uniprot/config
 
-          out="datasources/chebi/recentData"
+          out="datasources/uniprot/recentData"
 
           rm -rf "$out"
           mkdir -p "$out"
 
-          echo "Running ChEBI preprocessing..."
+          echo "Running UniProt preprocessing..."
 
           java \
             -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
             "$java_class" \
-            "$input_file" \
+            "$fasta_file" \
+            "$deleted_file" \
+            "$secondary_file" \
             "$out" \
             "$release" \
-            "$date" \
+            "$RELEASE_DATE" \
             "$provider"
 
           echo "Generated outputs:"
@@ -53,7 +57,7 @@ jobs:
           echo "Comparing mappings..."
 
           bash scripts/compare_mapping.sh \
-            "datasources/chebi/data/$comparison_file" \
+            "datasources/uniprot/data/$comparison_file" \
             "$out/$comparison_file"
       - uses: actions/upload-artifact@v4
         with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: error}
