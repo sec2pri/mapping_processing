@@ -27,7 +27,7 @@ public class HgncTxt {
 
         try {
             MappingData mappingData = new MappingData();
-            SourceConfig config = new SourceConfig("HGNC", version, date, provider, systemCode);
+            SourceConfig config = new SourceConfig("HGNC", version, date, provider, systemCode, "HGNC");
 
             // Parse active records first to register primary IDs and symbols
             if (completeSetFile.exists()) {
@@ -40,7 +40,6 @@ public class HgncTxt {
             }
 
             OutputWriter.writeAll(mappingData, config, outputDir);
-            System.out.println("HGNC preprocessing completed successfully.");
         } catch (Exception e) {
             e.printStackTrace();
             System.exit(1);

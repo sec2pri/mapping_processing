@@ -1,6 +1,7 @@
 package org.sec2pri;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,6 +68,24 @@ public class MappingData {
 
     public void addWithdrawn(String secondaryId, String secondaryLabel) {
         withdrawnEntries.add(new WithdrawnEntry(secondaryId, secondaryLabel));
+    }
+
+    /**
+     * Removes repeated secondary-primary pairs and repeated withdrawn IDs, keeping the first
+     * occurrence. Upstream files sometimes list the same entry twice (e.g. A6NEA5 in UniProt's
+     * delac_sp.txt). Runs before cardinalities are computed, so a repeated pair is not counted
+     * as a merge, and every output file and count is written from the same deduplicated data.
+     *
+     * @return {removed pairs, removed withdrawn IDs}
+     */
+    public int[] removeDuplicates() {
+        Set<String> seen = new HashSet<>();
+        int pairsBefore = pairs.size();
+        pairs.removeIf(p -> !seen.add(p.getPrimaryId() + "\t" + p.getSecondaryId()));
+        seen.clear();
+        int withdrawnBefore = withdrawnEntries.size();
+        withdrawnEntries.removeIf(w -> !seen.add(w.getSecondaryId()));
+        return new int[] {pairsBefore - pairs.size(), withdrawnBefore - withdrawnEntries.size()};
     }
 
     /**

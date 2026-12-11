@@ -7,6 +7,13 @@ public class SourceConfig {
     private final String provider;
     private final String systemCode;
     private String curiePrefix = "";
+    // License of the source data, which the mapping set inherits. Set per source with
+    // -Dsec2pri.license=<URL> (from the "license" value in datasources/<source>/config).
+    // Empty when unknown: the SSSOM license field is then left out rather than guessed.
+    private final String license = System.getProperty("sec2pri.license", "").trim();
+    // Base name of the output files; defaults to the source name. Lets one source write several
+    // mapping sets, e.g. Wikidata_gene_secID2priID.tsv and Wikidata_protein_secID2priID.tsv.
+    private String outputName;
     private String nameColumnHeader;
     private String synonymColumnHeader;
 
@@ -37,11 +44,18 @@ public class SourceConfig {
     public String getProvider() { return provider; }
     public String getSystemCode() { return systemCode; }
     public String getCuriePrefix() { return curiePrefix; }
+    public String getLicense() { return license; }
+    public String getOutputName() { return outputName != null ? outputName : sourceName; }
+
+    public SourceConfig withOutputName(String outputName) {
+        this.outputName = outputName;
+        return this;
+    }
 
     public String getNameColumnHeader() { return nameColumnHeader; }
     public String getSynonymColumnHeader() { return synonymColumnHeader; }
 
     public String getName2SynonymFileName() {
-        return sourceName + "_" + nameColumnHeader + "2" + synonymColumnHeader + ".tsv";
+        return getOutputName() + "_" + nameColumnHeader + "2" + synonymColumnHeader + ".tsv";
     }
 }

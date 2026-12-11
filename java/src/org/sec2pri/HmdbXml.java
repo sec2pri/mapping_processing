@@ -23,7 +23,8 @@ public class HmdbXml {
         File outputDir = new File(args[2]);
 
         String releaseVer  = args.length > 3 ? args[3] : "current";
-        String releaseDate = args.length > 4 ? args[4] : "2026-01-01";
+        // Fallback: HMDB 5.0 "All Metabolites" release date on https://hmdb.ca/downloads
+        String releaseDate = args.length > 4 ? args[4] : "2021-11-17";
         String provider    = args.length > 5 ? args[5] : "https://hmdb.ca/";
         String sysCode     = args.length > 6 ? args[6] : "Ch";
 
@@ -43,6 +44,10 @@ public class HmdbXml {
             XMLInputFactory factory = XMLInputFactory.newInstance();
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
             factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+            // JDK 24+ ships jaxp.properties limits (100,000) that count even &amp; escapes;
+            // HMDB has far more. Safe to lift: DTDs and external entities are disabled above.
+            factory.setProperty("jdk.xml.maxGeneralEntitySizeLimit", "0");
+            factory.setProperty("jdk.xml.totalEntitySizeLimit", "0");
 
             XMLStreamReader reader = factory.createXMLStreamReader(xmlStream);
 
@@ -152,7 +157,6 @@ public class HmdbXml {
             }
 
             OutputWriter.writeAll(mappingData, config, outputDir);
-            System.out.println("HMDB processing complete. Output written to: " + outputDir.getAbsolutePath());
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -174,12 +178,13 @@ public class HmdbXml {
         return in;
     }
 
+    /** HMDB IDs as HMDB writes them (HMDB0000001), like BridgeDb; SSSOM adds the HMDB: prefix. */
     private static String formatId(String rawId) {
         if (rawId == null || rawId.trim().isEmpty()) return "";
         String trimmed = rawId.trim();
         if (trimmed.toUpperCase().startsWith("HMDB:")) {
-            return trimmed;
+            trimmed = trimmed.substring("HMDB:".length());
         }
-        return "HMDB:" + trimmed;
+        return trimmed;
     }
 }
