@@ -1,0 +1,66 @@
+name: Build and code quality
+
+# Checks the code itself (no source downloads): the Java converters compile, they produce
+# valid output on the small test fixtures, and the shell scripts and workflows lint clean.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java:
+    name: Build and smoke-test converters
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '11', cache: maven}
+
+      # Same build command the data workflows and scripts/run_mappings.sh rely on.
+      - name: Build JAR
+        working-directory: java
+        run: mvn -B -ntp clean package assembly:single -Dmaven.compiler.showWarnings=true
+
+      # Fast run: converters compiled against the BridgeDb/Derby stubs in java/test/stubs.
+      - name: Smoke tests (stubs)
+        run: bash java/test/run_smoke_tests.sh
+
+      # Same checks against the built JAR, so the real BridgeDb/Derby code is exercised.
+      - name: Smoke tests (built JAR)
+        run: bash java/test/run_smoke_tests.sh java/target/mapping-preprocessing-*-jar-with-dependencies.jar
+
+      - name: Upload smoke test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke_test_output
+          path: java/test/output/
+
+  lint:
+    name: Lint shell scripts and workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # ShellCheck is preinstalled on ubuntu-latest; .shellcheckrc holds the repository settings.
+      # Style and info notes are not failures, warnings and errors are.
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning scripts/*.sh java/test/*.sh
+
+      # actionlint also runs ShellCheck on the inline run: scripts of every workflow.
+      - name: actionlint
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          bash <(curl --fail --silent --show-error --location https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
