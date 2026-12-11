@@ -1,3 +1,10 @@
 ?primaryID	?secondaryID	?primarySymbol	?secondarySymbol
 <http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"H2O"@en
 <http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"dihydrogen monoxide"@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"(&#177;)-water"@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"<em>N</em>-water"@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"H2O "@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"dihydrogen  monoxide"@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"Сiprofloxacin"@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"(truncated water"@en
+<http://www.wikidata.org/entity/Q283>	<http://www.wikidata.org/entity/Q999999999>	"water"@en	"wa​ter"@en

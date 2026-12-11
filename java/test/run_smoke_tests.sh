@@ -66,6 +66,16 @@ grep -q $'^UniProtKB:QOLD2\t.*\tUniProtKB:A0A000TEST1\t.*UniProtKB/TrEMBL' "$out
 uniprot_names="$output/uniprot/UniProt_name2synonym.tsv"
 expected_names=$(printf 'P12345\tTest protein alpha\t%s\n' TPA 'EC 1.2.3.4' 'Old test protein' CD999 'EC 5.6.7.8' TPA1 TPX TPY TPA2)
 [ "$(tail -n +2 "$uniprot_names" | tr -d '\r')" = "$expected_names" ] || { cat "$uniprot_names" >&2; fail 'UniProt names differ from the expected rows'; }
+# Labels are normalised (entities decoded, formatting tags, zero-width and extra spaces removed);
+# labels that become equal are written once, a synonym equal to the name is dropped.
+wd_names=$(tail -n +2 "$output/wikidata/Wikidata_metabolites_name2synonym.tsv" | tr -d '\r' | cut -f3 | sort)
+expected_wd=$(printf '%s\n' 'H2O' 'dihydrogen monoxide' '(±)-water' 'N-water' 'Сiprofloxacin' '(truncated water' | sort)
+[ "$wd_names" = "$expected_wd" ] || { printf '%s\n' "$wd_names" >&2; fail 'Wikidata labels not normalised as expected'; }
+# Problems only upstream can fix are kept, and listed in the label-issue report.
+wd_issues="$output/wikidata/Wikidata_metabolites_label_issues.tsv"
+grep -q $'^Q283\tsynonym\t(truncated water\tunbalanced_brackets$' "$wd_issues" || fail 'truncated label not reported'
+grep -q $'^Q283\tsynonym\tСiprofloxacin\tnon_latin_script$' "$wd_issues" || fail 'look-alike letters not reported'
+[ "$(tail -n +2 "$wd_issues" | wc -l | tr -d ' ')" = 2 ] || { cat "$wd_issues" >&2; fail 'unexpected label issues reported'; }
 # Duplicate query rows (one per alias) must give one mapping pair.
 [ "$(grep -c 'Q999999999' "$output/wikidata/Wikidata_metabolites_secID2priID.tsv")" = 1 ] || fail 'Wikidata pair not deduplicated'
 # SSSOM: IDs are CURIEs with a declared prefix, the mapping set ID is a URI. Plain files keep
