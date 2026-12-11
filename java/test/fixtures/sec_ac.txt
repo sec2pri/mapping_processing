@@ -30,3 +30,5 @@ header
 header
 header
 QOLD1 P12345
+QOLD2 A0A000TEST1
+QOLD1 P12345

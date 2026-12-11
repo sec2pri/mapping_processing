@@ -1,18 +1,103 @@
 #!/usr/bin/env bash
+# Smoke tests: run every converter on the tiny fixtures in java/test/fixtures and check
+# the outputs with scripts/validate_outputs.sh plus a few content checks.
+#   bash java/test/run_smoke_tests.sh            compile against small BridgeDb/Derby stubs
+#                                                (fast, no Maven download needed)
+#   bash java/test/run_smoke_tests.sh <jar>      use a built jar-with-dependencies instead,
+#                                                so the real BridgeDb/Derby code is exercised
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-stubs="$root/java/test/stubs"; classes="$root/java/test/classes"; fixtures="$root/java/test/fixtures"; output="$root/java/test/output"
-rm -rf "$classes" "$output"; mkdir -p "$classes" "$output"
-javac -d "$classes" $(find "$stubs" "$root/java/src" -name '*.java')
-java -cp "$classes" org.sec2pri.ChebiSdf "$fixtures/chebi.sdf" "$output/chebi" 1 2026-01-01 test
-java -cp "$classes" org.sec2pri.HmdbXml "$fixtures/hmdb/hmdb.xml" "$fixtures/hmdb/hmdb.xml" "$output/hmdb" 1 2026-01-01 test
-grep -Fq 'Record last updated on: 2021-11-17 12:34:56 UTC' "$output/hmdb/HMDB_secID2priID.sssom.tsv"
-java -cp "$classes" org.sec2pri.NcbiTxt "$fixtures/gene_history.gz" "$fixtures/gene_info.gz" "$output/ncbi" 1 2026-01-01 test
-java -cp "$classes" org.sec2pri.HgncTxt "$fixtures/hgnc_withdrawn.tsv" "$fixtures/hgnc_complete.tsv" "$output/hgnc" 1 2026-01-01 test H
-java -cp "$classes" org.sec2pri.UniProtTxt "$fixtures/uniprot.fasta" "$fixtures/delac_sp.txt" "$fixtures/sec_ac.txt" "$output/uniprot" 1 2026-01-01 test S
+stubs="$root/java/test/stubs"; fixtures="$root/java/test/fixtures"; output="$root/java/test/output"
+license=https://example.org/test-license
+rm -rf "$output"; mkdir -p "$output/gz"
+if [ $# -ge 1 ]; then
+  [ -s "$1" ] || { echo "JAR not found: $1" >&2; exit 1; }
+  classes="$1"
+  echo "Smoke tests against $classes"
+else
+  classes="$root/java/test/classes"
+  rm -rf "$classes"; mkdir -p "$classes"
+  mapfile -t sources < <(find "$stubs" "$root/java/src" -name '*.java')
+  javac -Xlint:all -d "$classes" "${sources[@]}"
+  echo "Smoke tests against stubs"
+fi
+
+# NCBI reads gzip input; *.gz is gitignored, so the fixtures are stored plain and gzipped here.
+gzip -c "$fixtures/gene_history" > "$output/gz/gene_history.gz"
+gzip -c "$fixtures/gene_info" > "$output/gz/gene_info.gz"
+
+run() { java -Dsec2pri.license="$license" -cp "$classes" "$@"; }
+run org.sec2pri.ChebiTsv "$fixtures/chebi_secondary_ids.tsv" "$fixtures/chebi_compounds.tsv" "$fixtures/chebi_names.tsv" "$output/chebi" 1 2026-01-01 test
+run org.sec2pri.HmdbXml "$fixtures/hmdb/hmdb.xml" "$fixtures/hmdb/hmdb.xml" "$output/hmdb" 1 2026-01-01 test
+run org.sec2pri.NcbiTxt "$output/gz/gene_history.gz" "$output/gz/gene_info.gz" "$output/ncbi" 1 2026-01-01 test
+run org.sec2pri.HgncTxt "$fixtures/hgnc_withdrawn.tsv" "$fixtures/hgnc_complete.tsv" "$output/hgnc" 1 2026-01-01 test H
+run org.sec2pri.UniProtTxt "$fixtures/uniprot.fasta" "$fixtures/delac_sp.txt" "$fixtures/sec_ac.txt" "$fixtures/uniprot_sprot.dat" "$output/uniprot" 1 2026-01-01 test S
+run org.sec2pri.WikidataTsv "$fixtures/wikidata.tsv" metabolites "$output/wikidata" 2026-01-01 2026-01-01 test Wd
+
 "$root/scripts/validate_outputs.sh" ChEBI "$output/chebi"
 "$root/scripts/validate_outputs.sh" HMDB "$output/hmdb"
 "$root/scripts/validate_outputs.sh" NCBI "$output/ncbi"
 "$root/scripts/validate_outputs.sh" HGNC "$output/hgnc"
-"$root/scripts/validate_outputs.sh" UniProt "$output/uniprot" true
+"$root/scripts/validate_outputs.sh" UniProt "$output/uniprot"
+"$root/scripts/validate_outputs.sh" Wikidata_metabolites "$output/wikidata"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+grep -q $'CHEBI:15377\tCHEBI:42857' "$output/chebi/ChEBI_secID2priID.tsv" || fail 'ChEBI secondary_ids.tsv pair missing'
+# Every ChEBI mapping states the star rating of its primary ID.
+chebi_sssom="$output/chebi/ChEBI_secID2priID.sssom.tsv"
+grep -q $'^CHEBI:42857\t.*\tCHEBI:15377\t.*ChEBI 3-star' "$chebi_sssom" || fail 'ChEBI 3-star comment missing'
+grep -q $'^CHEBI:100\t.*\tCHEBI:99\t.*ChEBI 2-star' "$chebi_sssom" || fail 'ChEBI 2-star comment missing'
+# CHEBI:123456 is an entry without a structure; it is still in compounds.tsv with its rating.
+grep -q $'^CHEBI:7\t.*\tCHEBI:123456\t.*ChEBI 2-star' "$chebi_sssom" || fail 'ChEBI star from compounds.tsv missing'
+# A compounds.tsv record split over two lines (quoted line break) must still be read.
+# Names from compounds.tsv (ASCII form) and English, non-deprecated synonyms from names.tsv,
+# also for entries without a structure; names of IDs that are not in compounds.tsv are ignored.
+chebi_names=$(tail -n +2 "$output/chebi/ChEBI_name2synonym.tsv" | tr -d '\r' | sort)
+expected_chebi=$(printf '%s\n' $'CHEBI:123456\tno structure\tstructureless syn' $'CHEBI:15377\twater\tH2O' $'CHEBI:15377\twater\toxidane' $'CHEBI:15377\twater\tdihydrogen oxide' | sort)
+[ "$chebi_names" = "$expected_chebi" ] || { printf '%s\n' "$chebi_names" >&2; fail 'ChEBI names differ from the expected rows'; }
+grep -q $'^CHEBI:123456$' "$output/chebi/ChEBI_priIDs.tsv" || fail 'ChEBI entry without structure missing from primary IDs'
+grep -q $'^CHEBI:4243\t.*\tCHEBI:4242\t.*ChEBI 1-star' "$chebi_sssom" || fail 'ChEBI 1-star comment (multi-line record) missing'
+grep -Fq 'Record last updated on: 2021-11-17 12:34:56 UTC' "$output/hmdb/HMDB_secID2priID.sssom.tsv" || fail 'HMDB record date missing'
+# UniProt keeps all of UniProtKB; each pair says whether its primary ID is Swiss-Prot or TrEMBL.
+grep -q $'^UniProtKB:QOLD1\t.*\tUniProtKB:P12345\t.*UniProtKB/Swiss-Prot' "$output/uniprot/UniProt_secID2priID.sssom.tsv" || fail 'UniProt Swiss-Prot comment missing'
+grep -q $'^UniProtKB:QOLD2\t.*\tUniProtKB:A0A000TEST1\t.*UniProtKB/TrEMBL' "$output/uniprot/UniProt_secID2priID.sssom.tsv" || fail 'UniProt TrEMBL comment missing'
+# Swiss-Prot names from uniprot_sprot.dat: recommended name as name, other names and genes as synonyms;
+# EC numbers (also from sub-chains) as "EC x.x.x.x"; sub-chain names and entries missing from the FASTA are left out.
+uniprot_names="$output/uniprot/UniProt_name2synonym.tsv"
+expected_names=$(printf 'P12345\tTest protein alpha\t%s\n' TPA 'EC 1.2.3.4' 'Old test protein' CD999 'EC 5.6.7.8' TPA1 TPX TPY TPA2)
+[ "$(tail -n +2 "$uniprot_names" | tr -d '\r')" = "$expected_names" ] || { cat "$uniprot_names" >&2; fail 'UniProt names differ from the expected rows'; }
+# Duplicate query rows (one per alias) must give one mapping pair.
+[ "$(grep -c 'Q999999999' "$output/wikidata/Wikidata_metabolites_secID2priID.tsv")" = 1 ] || fail 'Wikidata pair not deduplicated'
+# SSSOM: IDs are CURIEs with a declared prefix, the mapping set ID is a URI. Plain files keep
+# the IDs as the database writes them (HMDB0000001, not HMDB:HMDB0000001).
+check_curies() {  # <sssom file> <prefix> <expansion>
+  grep -Fxq "#   $2: '$3'" "$1" || fail "prefix $2 not declared in $1"
+  grep -q '^# mapping_set_id: https://w3id.org/sec2pri/mappings/' "$1" || fail "mapping_set_id is not a URI in $1"
+  awk -F'\t' -v p="$2:" '!/^#/ && $1 != "subject_id" && (index($1, p) != 1 || ($5 != "sssom:NoTermFound" && index($5, p) != 1)) { bad++ } END { exit bad > 0 }' "$1" \
+    || fail "IDs without the $2: prefix in $1"
+}
+check_curies "$output/chebi/ChEBI_secID2priID.sssom.tsv" CHEBI https://identifiers.org/CHEBI:
+check_curies "$output/hgnc/HGNC_secID2priID.sssom.tsv" HGNC https://identifiers.org/hgnc:
+check_curies "$output/hmdb/HMDB_secID2priID.sssom.tsv" HMDB https://identifiers.org/hmdb:
+check_curies "$output/ncbi/NCBI_secID2priID.sssom.tsv" NCBIGene https://identifiers.org/ncbigene:
+check_curies "$output/uniprot/UniProt_secID2priID.sssom.tsv" UniProtKB https://identifiers.org/uniprot:
+check_curies "$output/wikidata/Wikidata_metabolites_secID2priID.sssom.tsv" wikidata https://identifiers.org/wikidata:
+grep -q '^# mapping_set_id: https://w3id.org/sec2pri/mappings/wikidata/metabolites/2026-01-01$' "$output/wikidata/Wikidata_metabolites_secID2priID.sssom.tsv" \
+  || fail 'Wikidata mapping_set_id not per subset'
+grep -q $'^HMDB1\tHMDB0$' "$output/hmdb/HMDB_secID2priID.tsv" || fail 'HMDB plain IDs should have no HMDB: prefix'
+# Upstream duplicates (QOLD1->P12345 and withdrawn DEAD1 are listed twice) are written once.
+[ "$(grep -c $'^P12345\tQOLD1$' "$output/uniprot/UniProt_secID2priID.tsv")" = 1 ] || fail 'UniProt duplicate pair not removed'
+[ "$(grep -c $'^WITHDRAWN\tDEAD1$' "$output/uniprot/UniProt_secID2priID.tsv")" = 1 ] || fail 'UniProt duplicate withdrawn ID not removed'
+grep -q $'^UniProtKB:QOLD1\t.*\t1:1\t' "$output/uniprot/UniProt_secID2priID.sssom.tsv" || fail 'duplicate pair changed the cardinality'
+# Every SSSOM mapping has the mapping_justification column.
+# TODO: expect semapv:BackgroundKnowledgeBasedMatching once a new SSSOM release allows it
+# (see OutputWriter.MAPPING_JUSTIFICATION); SSSOM 1.0 does not.
+for sssom in "$output"/*/*.sssom.tsv; do
+  awk -F'\t' '!/^#/ { if ($1 == "subject_id") { if ($7 != "mapping_justification") bad++ } else if ($7 != "semapv:UnspecifiedMatching") bad++ } END { exit bad > 0 }' "$sssom" \
+    || fail "mapping_justification missing in $sssom"
+done
+# Every SSSOM file must carry the license passed with -Dsec2pri.license.
+for sssom in "$output"/*/*.sssom.tsv; do
+  grep -Fxq "# license: $license" "$sssom" || fail "license line missing in $sssom"
+done
 echo 'All smoke tests passed.'

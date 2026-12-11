@@ -1,0 +1,6 @@
+id	name	chebi_accession	ascii_name	stars
+15377	water	CHEBI:15377	water	3
+99	two-star compound	CHEBI:99	two-star compound	2
+123456	<i>no</i> structure	CHEBI:123456	no structure	2
+4242	"multi
+line"	CHEBI:4242	multi line	1
