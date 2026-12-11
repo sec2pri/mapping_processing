@@ -10,3 +10,5 @@ added.txt
 removed.txt
 /datasources/*/data
 /datasources/*/recentData
+java/test/classes/
+java/test/output/
