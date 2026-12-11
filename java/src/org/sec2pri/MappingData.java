@@ -101,19 +101,23 @@ public class MappingData {
                 pair.setPredicateId("oboInOwl:consider");
                 pair.setPredicateLabel("");
                 pair.setCardinality("1:n");
-                pair.setComment("ID (subject) is split into mutiple.");
+                pair.setComment(appendComment(pair.getComment(), "ID (subject) is split into multiple."));
             } else if (sourceSecs != null && sourceSecs.size() > 1) {
                 pair.setPredicateId("IAO:0100001");
                 pair.setPredicateLabel("term replaced by");
                 pair.setCardinality("n:1");
-                pair.setComment("This ID (subject) and other ID(s) are merged into one ID.");
+                pair.setComment(appendComment(pair.getComment(), "This ID (subject) and other ID(s) are merged into one ID."));
             } else {
                 pair.setPredicateId("IAO:0100001");
                 pair.setPredicateLabel("term replaced by");
                 pair.setCardinality("1:1");
-                pair.setComment("");
             }
         }
+    }
+
+    private static String appendComment(String existingComment, String additionalComment) {
+        if (existingComment == null || existingComment.isEmpty()) return additionalComment;
+        return existingComment + " " + additionalComment;
     }
 
     public Map<String, Entity> getEntities() { return entities; }
