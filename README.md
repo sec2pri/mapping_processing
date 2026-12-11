@@ -95,8 +95,9 @@ For every processed datasource (`<SOURCE>`), the pipeline enforces a strict head
    * *Header*: `primaryID`
 2. **`<SOURCE>_secID2priID.tsv`**: Complete mapping from secondary/deprecated accessions to active primary accessions. Unreplaced withdrawn accessions are designated as `WITHDRAWN`.
    * *Header*: `primaryID\tsecondaryID`
-3. **`<SOURCE>_name2synonym.tsv`**: Primary entity names and associated synonyms.
+3. **`<SOURCE>_name2synonym.tsv`**: Primary entity names and associated synonyms (HGNC and NCBI: `<SOURCE>_symbol2alias.tsv`).
    * *Header*: `primaryID\tname\tsynonym`
+   * Names and synonyms are normalised in the same way for every source (`LabelText.java`), without changing their meaning or letter case: HTML entities are decoded (`&alpha;` → `α`, `&#177;` → `±`), simple formatting tags are removed (`<i>`, `<em>`, `<sup>`, `<sub>`, `<small>`, `<b>`, `<nowiki>`), zero-width characters and byte order marks are removed, and every run of whitespace, including non-breaking spaces, becomes one space, with none at the start or end. Synonyms that become identical, or equal to the name, are written once or left out. The SSSOM labels are normalised the same way.
 4. **`<SOURCE>_secID2priID.sssom.tsv`**: Standardized SSSOM mapping metadata file with explicit predicate mappings (`IAO:0100001`, or `oboInOwl:consider` for split mappings).
    * IDs are CURIEs with Bioregistry prefixes that resolve through identifiers.org: `CHEBI`, `HGNC`, `HMDB`, `NCBIGene`, `UniProtKB` and `wikidata` (e.g. `NCBIGene:3`, `HMDB:HMDB0000001`). The plain TSV and `.bridge` files keep the IDs as the database writes them (`3`, `HMDB0000001`).
    * `mapping_set_id` is `https://w3id.org/sec2pri/mappings/<source>/<release date>` (Wikidata: `.../wikidata/<subset>/<date>`).
@@ -104,6 +105,8 @@ For every processed datasource (`<SOURCE>`), the pipeline enforces a strict head
      > **Note:** the intended term is `semapv:BackgroundKnowledgeBasedMatching`. The released SSSOM schema (1.0.0) does not allow it yet; the development schema does. Change `MAPPING_JUSTIFICATION` in `OutputWriter.java` (and the smoke tests) to `semapv:BackgroundKnowledgeBasedMatching` when a new SSSOM release is available.
    * Mappings or withdrawn IDs that an upstream file lists more than once are written once.
 5. **`<SOURCE>_secID2priID.bridge`**: Native BridgeDb tabular mapping file.
+6. **`<SOURCE>_label_issues.tsv`**: Names and synonyms with problems that only the upstream source can fix; they are kept in the other files as they are. Issues: `unbalanced_brackets` (often a truncated name), `non_latin_script` (letters outside the Latin and Greek alphabets, e.g. a Cyrillic letter that looks Latin, or an alias in another language) and `unknown_html_entity`.
+   * *Header*: `primaryID\tfield\tlabel\tissue`
 
 ---
 
