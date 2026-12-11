@@ -76,7 +76,7 @@ public class HgncTxt {
             }
 
             int colHgncId     = colMap.getOrDefault("hgnc_id", -1);
-            int colSymbol     = colMap.getOrDefault("symbol", -1);
+            int colSymbol     = colMap.getOrDefault("withdrawn_symbol", colMap.getOrDefault("symbol", -1));
             int colMergedInto = -1;
 
             for (Map.Entry<String, Integer> entry : colMap.entrySet()) {
@@ -98,11 +98,10 @@ public class HgncTxt {
 
                     if (!hgncId.isEmpty()) {
                         if (!mergedInto.isEmpty()) {
-                            for (String priIdRaw : mergedInto.split("[|,]")) {
-                                String cleanPri = formatHgncId(priIdRaw);
-                                if (!cleanPri.isEmpty()) {
-                                    mappingData.addPair(cleanPri, "", hgncId, symbol);
-                                }
+                            String priIdRaw = mergedInto.split("\\|", -1)[0];
+                            String cleanPri = formatHgncId(priIdRaw);
+                            if (!cleanPri.isEmpty()) {
+                                mappingData.addPair(cleanPri, "", hgncId, symbol);
                             }
                         } else {
                             mappingData.addWithdrawn(hgncId, symbol);
