@@ -50,6 +50,7 @@ public class HmdbXml {
             String primaryId = null;
             String primaryName = null;
             String status = null;
+            String updateDate = null;
             List<String> secondaryIds = new ArrayList<>();
             List<String> synonyms = new ArrayList<>();
             boolean insideMetabolite = false;
@@ -70,6 +71,7 @@ public class HmdbXml {
                             primaryId = null;
                             primaryName = null;
                             status = null;
+                            updateDate = null;
                             secondaryIds.clear();
                             synonyms.clear();
                         } else if ("secondary_accessions".equals(currentTag)) {
@@ -100,6 +102,8 @@ public class HmdbXml {
                                 primaryName = text;
                             } else if ("status".equals(endTag)) {
                                 status = text;
+                            } else if ("update_date".equals(endTag)) {
+                                updateDate = text;
                             } else if ("synonym".equals(endTag) && insideSynonyms) {
                                 if (!text.isEmpty()) {
                                     synonyms.add(text);
@@ -126,9 +130,11 @@ public class HmdbXml {
                                         }
 
                                         for (String secId : secondaryIds) {
-                                            mappingData.getPairs().add(
-                                                new MappingPair(primaryId, "semapv:replace", secId, "replaced by")
-                                            );
+                                            MappingPair pair = new MappingPair(primaryId, primaryName, secId, "");
+                                            if (updateDate != null && !updateDate.isEmpty()) {
+                                                pair.setComment("Record last updated on: " + updateDate);
+                                            }
+                                            mappingData.getPairs().add(pair);
                                         }
 
                                         for (String syn : synonyms) {
