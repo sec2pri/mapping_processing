@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Map;
 
 public final class OutputWriter {
@@ -29,13 +31,14 @@ public final class OutputWriter {
 
         int primaryIds = writePriIDs(mappingData, config, outputDir);
         int[] sec2pri = writeSec2Pri(mappingData, config, outputDir);
-        int names = writeName2Synonym(mappingData, config, outputDir);
+        int[] names = writeName2Synonym(mappingData, config, outputDir);
         writeSssom(mappingData, config, outputDir);
         writeBridge(mappingData, config, outputDir);
 
         // One summary line per mapping set, the same for every source; counts are the rows written.
-        System.out.printf("%s: %d primary IDs, %d secondary-to-primary pairs, %d withdrawn IDs, %d name/synonym rows -> %s%n",
-            config.getOutputName().replace('_', ' '), primaryIds, sec2pri[0], sec2pri[1], names,
+        System.out.printf("%s: %d primary IDs, %d secondary-to-primary pairs, %d withdrawn IDs, %d name/synonym rows,"
+            + " %d labels normalised, %d label issues reported -> %s%n",
+            config.getOutputName().replace('_', ' '), primaryIds, sec2pri[0], sec2pri[1], names[0], names[1], names[2],
             outputDir.getAbsolutePath());
     }
 
@@ -104,8 +107,9 @@ public final class OutputWriter {
         return true;
     }
 
+    /** Labels and comments as written to SSSOM: normalised like the name/synonym file. */
     private static String sanitize(String val) {
-        return val == null ? "" : val.trim().replace("\t", " ").replace("\n", " ");
+        return LabelText.normalize(val);
     }
 
     private static void writeSssom(MappingData mappingData, SourceConfig config, File outputDir) throws IOException {
@@ -238,21 +242,54 @@ public final class OutputWriter {
         return new int[] {pairs, withdrawn};
     }
 
-    private static int writeName2Synonym(MappingData mappingData, SourceConfig config, File outputDir) throws IOException {
+    /**
+     * Writes the name/synonym file with normalised labels (see LabelText), and the label-issue report
+     * <outputName>_label_issues.tsv: labels with problems only the upstream source can fix (e.g.
+     * truncated names), which are kept in the output as they are.
+     *
+     * @return {name/synonym rows written, labels changed by normalisation, label issues reported}
+     */
+    private static int[] writeName2Synonym(MappingData mappingData, SourceConfig config, File outputDir) throws IOException {
         int rows = 0;
+        int normalised = 0;
+        int issueRows = 0;
         File file = new File(outputDir, config.getName2SynonymFileName());
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
+        File issuesFile = new File(outputDir, config.getOutputName() + "_label_issues.tsv");
+        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
+             BufferedWriter issues = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(issuesFile), StandardCharsets.UTF_8))) {
             writer.write("primaryID\t" + config.getNameColumnHeader() + "\t" + config.getSynonymColumnHeader() + "\n");
+            issues.write("primaryID\tfield\tlabel\tissue\n");
             for (MappingData.Entity entity : mappingData.getEntities().values()) {
                 if (!isValidPrimaryId(entity.primaryId, config)) continue;
-                String label = sanitize(entity.primaryLabel);
-                for (String synonym : entity.synonyms) {
-                    writer.write(entity.primaryId + "\t" + label + "\t" + sanitize(synonym) + "\n");
+                String rawLabel = entity.primaryLabel == null ? "" : entity.primaryLabel;
+                String label = LabelText.normalize(rawLabel);
+                if (!label.equals(rawLabel)) normalised++;
+                issueRows += writeIssues(issues, entity.primaryId, config.getNameColumnHeader(), label);
+                // Normalising can make two synonyms equal (e.g. "Estetrol" and "Estetrol\u00A0"), or a
+                // synonym equal to the name: those are written once, or not at all. Case is kept.
+                Set<String> synonyms = new LinkedHashSet<>();
+                for (String rawSynonym : entity.synonyms) {
+                    String synonym = LabelText.normalize(rawSynonym);
+                    if (!synonym.equals(rawSynonym)) normalised++;
+                    if (!synonym.isEmpty() && !synonym.equals(label)) synonyms.add(synonym);
+                }
+                for (String synonym : synonyms) {
+                    writer.write(entity.primaryId + "\t" + label + "\t" + synonym + "\n");
+                    issueRows += writeIssues(issues, entity.primaryId, config.getSynonymColumnHeader(), synonym);
                     rows++;
                 }
             }
         }
-        return rows;
+        return new int[] {rows, normalised, issueRows};
+    }
+
+    private static int writeIssues(BufferedWriter issues, String primaryId, String field, String label) throws IOException {
+        int n = 0;
+        for (String issue : LabelText.issues(label)) {
+            issues.write(primaryId + "\t" + field + "\t" + label + "\t" + issue + "\n");
+            n++;
+        }
+        return n;
     }
 
     private static void writeBridge(MappingData mappingData, SourceConfig config, File outputDir) throws IOException {
