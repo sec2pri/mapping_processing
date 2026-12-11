@@ -1,0 +1,85 @@
+name: Check and test Wikidata updates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/wikidata.yml'
+      - 'datasources/wikidata/config'
+      - 'datasources/wikidata/queries/**'
+      - 'java/src/org/sec2pri/**'
+      - 'scripts/download_source_files.sh'
+      - 'scripts/run_mappings.sh'
+      - 'scripts/validate_outputs.sh'
+      - 'scripts/compare_mapping.sh'
+  schedule:
+    - cron: '0 0 1,15 * *'  # 1st and 15th of each month
+
+permissions:
+  contents: read
+
+jobs:
+  process_wikidata:
+    name: Process Wikidata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '11', cache: maven}
+
+      # Same script as local runs: runs the SPARQL queries in datasources/wikidata/queries
+      # on QLever, rejects error responses, and saves the query date as release date.
+      - name: Query Wikidata
+        shell: bash
+        run: |
+          set -euo pipefail
+          data_dir="datasources/wikidata/data"
+
+          bash scripts/download_source_files.sh wikidata
+
+          REL_DATE=$(<"$data_dir/release_date.txt")
+          echo "Query date: $REL_DATE"
+          if [ -s "$data_dir/index.txt" ]; then
+            echo "QLever index: $(<"$data_dir/index.txt")"
+          fi
+          echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: java
+        run: mvn -B clean package assembly:single
+
+      - name: Process
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/wikidata/config
+          out="datasources/wikidata/recentData"
+
+          rm -rf "$out"
+          mkdir -p "$out"
+
+          # Same script as local runs: converts each subset with the query date,
+          # provider, system code and license from datasources/wikidata/config.
+          bash scripts/run_mappings.sh wikidata
+
+          echo "Generated outputs:"
+          find "$out" -maxdepth 1 -type f -printf '%f\n' | sort
+
+          for subset_query in $subsets; do
+            subset=${subset_query%%:*}
+            name="Wikidata_${subset}"
+
+            echo "Validating $name outputs..."
+            bash scripts/validate_outputs.sh "$name" "$out"
+
+            echo "Comparing $name mappings..."
+            bash scripts/compare_mapping.sh \
+              "datasources/wikidata/data/${name}_secID2priID.tsv" \
+              "$out/${name}_secID2priID.tsv"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wikidata_processed
+          path: datasources/wikidata/recentData/
+          if-no-files-found: error

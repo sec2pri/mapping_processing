@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "WEBSITE_RELEASE_DATE=2021-11-02" >> $GITHUB_ENV
+          echo "WEBSITE_RELEASE_DATE=2021-11-17" >> $GITHUB_ENV
           echo "NEW_RELEASE_FOUND=false" >> $GITHUB_ENV
 
           node datasources/hmdb/check_hmdb_release.js || true
@@ -85,7 +85,7 @@ jobs:
           content-filepath: |
             A new release was detected on the HMDB download page:
             - **Website Release Date:** `${{ env.WEBSITE_RELEASE_DATE }}`
-            - **Current Repository Baseline:** `2021-11-02` (Version 5.0)
+            - **Current Repository Baseline:** `2021-11-17` (Version 5.0)
             - **Action Required:** Update the Google Drive dataset file and update the File ID in repo secrets/config.
             - **Run Link:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           labels: "hmdb, new-release-available"
@@ -110,7 +110,7 @@ jobs:
             exit 1
           fi
 
-          rel_date="${WEBSITE_RELEASE_DATE:-2021-11-02}"
+          rel_date="${WEBSITE_RELEASE_DATE:-2021-11-17}"
           echo "RESOLVED_INPUT_FILE=$target_zip" >> $GITHUB_ENV
           echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
           echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
@@ -267,8 +267,8 @@ jobs:
         run: |
           set -euo pipefail
           output_dir="datasources/hmdb/recentData"
-          pri_pattern='^HMDB:HMDB[0-9]{5,7}$'
-          mapping_pri_pattern='^(HMDB:HMDB[0-9]{5,7}|WITHDRAWN)$'
+          pri_pattern='^HMDB[0-9]{5,7}$'
+          mapping_pri_pattern='^(HMDB[0-9]{5,7}|WITHDRAWN)$'
 
           tail -n +2 "$output_dir/HMDB_priIDs.tsv" | cut -f1 | tr -d '\r' > primary_ids.txt
           tail -n +2 "$output_dir/HMDB_secID2priID.tsv" | cut -f1 | tr -d '\r' > mapping_primary_ids.txt

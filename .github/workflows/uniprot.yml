@@ -8,15 +8,22 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '11', cache: maven}
-      - name: Download
+      # Same script as local runs: downloads the current release, reads the release
+      # number and date from reldate.txt and checks the FASTA against the published MD5.
+      - name: Download current UniProt release
         shell: bash
         run: |
-          set -euo pipefail; . datasources/uniprot/config
-          wget --tries=5 "$fasta_url" -O "$fasta_file"
-          wget --tries=5 "$deleted_url" -O "$deleted_file"
-          wget --tries=5 "$secondary_url" -O "$secondary_file"
-          release_date=$(bash scripts/remote_modified_date.sh "$fasta_url" "$deleted_url" "$secondary_url")
-          echo "RELEASE_DATE=$release_date" >> "$GITHUB_ENV"
+          set -euo pipefail
+          . datasources/uniprot/config
+          data_dir="datasources/uniprot/data"
+
+          bash scripts/download_source_files.sh uniprot
+
+          REL=$(<"$data_dir/release.txt")
+          REL_DATE=$(<"$data_dir/release_date.txt")
+          echo "Detected Release: $REL (Date: $REL_DATE)"
+          echo "RELEASE_NUMBER=$REL" >> "$GITHUB_ENV"
+          echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
       - name: Build
         working-directory: java
         run: mvn -B clean package assembly:single
@@ -32,18 +39,9 @@ jobs:
           rm -rf "$out"
           mkdir -p "$out"
 
-          echo "Running UniProt preprocessing..."
-
-          java \
-            -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
-            "$java_class" \
-            "$fasta_file" \
-            "$deleted_file" \
-            "$secondary_file" \
-            "$out" \
-            "$release" \
-            "$RELEASE_DATE" \
-            "$provider"
+          # Same script as local runs: passes the release number, date, provider,
+          # system code and license from datasources/uniprot.
+          bash scripts/run_mappings.sh uniprot
 
           echo "Generated outputs:"
           find "$out" -maxdepth 1 -type f -printf '%f\n' | sort

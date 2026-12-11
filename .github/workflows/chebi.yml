@@ -7,6 +7,9 @@ on:
       - '.github/workflows/chebi.yml'
       - 'java/src/org/sec2pri/**'
       - 'datasources/chebi/config'
+      - 'scripts/download_source_files.sh'
+      - 'scripts/remote_modified_date.sh'
+      - 'scripts/run_mappings.sh'
   schedule:
     - cron: '0 0 1,15 * *'
 
@@ -36,57 +39,34 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Check latest release version
+      # Download the current ChEBI release
+      # (same script as local runs: current flat files, with
+      #  the release number read from the ontology header)
       # ---------------------------------------------------------
-      - name: Detect latest ChEBI release
+      - name: Download current ChEBI release
         shell: bash
         run: |
           set -euo pipefail
           . datasources/chebi/config
+          data_dir="datasources/chebi/data"
 
-          echo "Accessing ChEBI archive index..."
-          wget -q http://ftp.ebi.ac.uk/pub/databases/chebi/archive/ -O chebi_index.html
+          bash scripts/download_source_files.sh chebi
 
-          latest_release=$(tail -n 10 chebi_index.html | grep -oP '(?<=a href="rel)\d+' | tail -n 1 || true)
-          latest_date=$(tail -n 10 chebi_index.html | grep -oP '<td align="right">\K[0-9-]+\s[0-9:]+(?=\s+</td>)' | tail -n 1 | awk '{print $1}' || true)
+          for file in "$data_dir/$sec_ids_file" "$data_dir/$compounds_file" "$data_dir/$names_file" \
+            "$data_dir/release.txt" "$data_dir/release_date.txt"; do
+            if [ ! -s "$file" ]; then
+              echo "ERROR: Downloaded file is missing or empty: $file"
+              exit 1
+            fi
+          done
 
-          REL="${latest_release:-$release}"
-          REL_DATE="${latest_date:-$date}"
-
+          REL=$(<"$data_dir/release.txt")
+          REL_DATE=$(<"$data_dir/release_date.txt")
           echo "Detected Release: $REL (Date: $REL_DATE)"
-          echo "RELEASE_NUMBER=$REL" >> $GITHUB_ENV
-          echo "RELEASE_DATE=$REL_DATE" >> $GITHUB_ENV
-          rm -f chebi_index.html
+          echo "RELEASE_NUMBER=$REL" >> "$GITHUB_ENV"
+          echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
 
-      # ---------------------------------------------------------
-      # Download ChEBI
-      # ---------------------------------------------------------
-      - name: Download ChEBI
-        shell: bash
-        run: |
-          set -euo pipefail
-          . datasources/chebi/config
-
-          REL="${RELEASE_NUMBER:-$release}"
-          echo "Downloading data for ChEBI Release: $REL"
-
-          sdf_url="http://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/SDF/chebi_3_stars.sdf.gz"
-          sec_url="http://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/flat_files/secondary_ids.tsv.gz"
-
-          echo "Downloading SDF: $sdf_url"
-          wget --tries=5 --timeout=60 "$sdf_url" -O "$archive_file"
-          gunzip -f "$archive_file"
-
-          echo "Downloading Secondary IDs: $sec_url"
-          wget --tries=5 --timeout=60 "$sec_url" -O "$sec_ids_archive"
-          gunzip -f "$sec_ids_archive"
-
-          if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
-            echo "ERROR: Downloaded target files are missing or empty."
-            exit 1
-          fi
-
-          ls -lh "$input_file" "$sec_ids_file"
+          ls -lh "$data_dir/$sec_ids_file" "$data_dir/$compounds_file" "$data_dir/$names_file"
 
       # ---------------------------------------------------------
       # Build
@@ -107,34 +87,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          . datasources/chebi/config
-
           output_dir="datasources/chebi/recentData"
-          jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
-
-          if [ ! -s "$jar_file" ]; then
-            echo "ERROR: Java JAR not found:"
-            echo "$jar_file"
-            exit 1
-          fi
 
           rm -rf "$output_dir"
           mkdir -p "$output_dir"
 
-          REL="${RELEASE_NUMBER:-$release}"
-          REL_DATE="${RELEASE_DATE:-$date}"
-          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/SDF/"
-
-          echo "Running ChEBI preprocessing for release rel${REL} (${REL_DATE})..."
-          java \
-            -cp "$jar_file" \
-            "$java_class" \
-            "$input_file" \
-            "$sec_ids_file" \
-            "$output_dir" \
-            "$REL" \
-            "$REL_DATE" \
-            "$DYNAMIC_PROVIDER"
+          # Same script as local runs: reads the release number and date from
+          # datasources/chebi/data/release.txt and release_date.txt.
+          bash scripts/run_mappings.sh chebi
 
           echo ""
           echo "Generated files:"
