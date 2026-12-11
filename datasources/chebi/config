@@ -1,13 +1,26 @@
 source=ChEBI
+# Fallback release and date (used by CI if release detection fails).
+# Local downloads read the current release and date from upstream instead.
 release=247
 date=2025-12-03
-provider=https://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel247/SDF/
-url=https://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel247/SDF/chebi_3_stars.sdf.gz
-archive_file=chebi_3_stars.sdf.gz
-input_file=chebi_3_stars.sdf
-sec_ids_url=https://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel247/Flat_files/secondary_ids.tsv.gz
+# Current ChEBI release; past releases move to archive/rel<number>/.
+provider=https://ftp.ebi.ac.uk/pub/databases/chebi/flat_files/
+# License of the source data, inherited by the mapping set (SSSOM license field).
+license=https://creativecommons.org/licenses/by/4.0/
+sec_ids_url=https://ftp.ebi.ac.uk/pub/databases/chebi/flat_files/secondary_ids.tsv.gz
 sec_ids_archive=secondary_ids.tsv.gz
 sec_ids_file=secondary_ids.tsv
-java_class=org.sec2pri.ChebiSdf
+# Every current ChEBI entry with its name and star rating, including entries without a
+# structure. Primary IDs and names come from here.
+compounds_url=https://ftp.ebi.ac.uk/pub/databases/chebi/flat_files/compounds.tsv.gz
+compounds_archive=compounds.tsv.gz
+compounds_file=compounds.tsv
+# Synonyms, IUPAC names, INNs, UniProt names and brand names of each entry.
+names_url=https://ftp.ebi.ac.uk/pub/databases/chebi/flat_files/names.tsv.gz
+names_archive=names.tsv.gz
+names_file=names.tsv
+# The header of this file names the current release number (data-version) and its date.
+release_info_url=https://ftp.ebi.ac.uk/pub/databases/chebi/ontology/chebi.obo
+java_class=org.sec2pri.ChebiTsv
 system_code=Ce
 comparison_file=ChEBI_secID2priID.tsv

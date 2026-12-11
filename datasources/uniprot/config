@@ -1,13 +1,22 @@
 source=UniProt
-release=SET_RELEASE
-date=SET_DATE
+# Fallback version (used by CI); local downloads read the release number from reldate_url.
+release=current
 provider=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/
+# License of the source data, inherited by the mapping set (SSSOM license field).
+license=https://creativecommons.org/licenses/by/4.0/
 fasta_url=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/uniprot_sprot.fasta.gz
 deleted_url=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/docs/delac_sp.txt
 secondary_url=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/docs/sec_ac.txt
+# Full Swiss-Prot records: protein names (DE) and gene names/synonyms (GN) for the name2synonym file.
+dat_url=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/uniprot_sprot.dat.gz
+# Release number and date, e.g. "UniProtKB/Swiss-Prot Release 2026_04 of 04-Nov-2026".
+reldate_url=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/reldate.txt
+# Release number and MD5 checksums of the files in knowledgebase/complete/.
+metalink_url=https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/RELEASE.metalink
 fasta_file=uniprot_sprot.fasta.gz
 deleted_file=delac_sp.txt
 secondary_file=sec_ac.txt
+dat_file=uniprot_sprot.dat.gz
 java_class=org.sec2pri.UniProtTxt
 system_code=S
 comparison_file=UniProt_secID2priID.tsv

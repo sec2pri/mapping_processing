@@ -1,0 +1,12 @@
+source=Wikidata
+# Wikidata has no releases: the QLever index is updated live, so the query date is the data date.
+# The download script saves it in data/release_date.txt and uses it as version and date.
+provider=https://qlever.dev/api/wikidata
+# License of the source data, inherited by the mapping set (SSSOM license field).
+# Structured data in Wikidata is CC0: https://www.wikidata.org/wiki/Wikidata:Licensing
+license=https://creativecommons.org/publicdomain/zero/1.0/
+endpoint=https://qlever.dev/api/wikidata
+# Mapping sets: <subset>:<query file in datasources/wikidata/queries>. Each gives Wikidata_<subset>_* outputs.
+subsets="metabolites:chemicalAllRedirects.rq gene:geneHumanAllRedirects.rq protein:proteinHumanAllRedirects.rq"
+java_class=org.sec2pri.WikidataTsv
+system_code=Wd
