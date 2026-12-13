@@ -9,6 +9,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 stubs="$root/java/test/stubs"; fixtures="$root/java/test/fixtures"; output="$root/java/test/output"
 license=https://example.org/test-license
+provider=https://example.org/test-provider/
 rm -rf "$output"; mkdir -p "$output/gz"
 if [ $# -ge 1 ]; then
   [ -s "$1" ] || { echo "JAR not found: $1" >&2; exit 1; }
@@ -27,12 +28,12 @@ gzip -c "$fixtures/gene_history" > "$output/gz/gene_history.gz"
 gzip -c "$fixtures/gene_info" > "$output/gz/gene_info.gz"
 
 run() { java -Dsec2pri.license="$license" -cp "$classes" "$@"; }
-run org.sec2pri.ChebiTsv "$fixtures/chebi_secondary_ids.tsv" "$fixtures/chebi_compounds.tsv" "$fixtures/chebi_names.tsv" "$output/chebi" 1 2026-01-01 test
-run org.sec2pri.HmdbXml "$fixtures/hmdb/hmdb.xml" "$fixtures/hmdb/hmdb.xml" "$output/hmdb" 1 2026-01-01 test
-run org.sec2pri.NcbiTxt "$output/gz/gene_history.gz" "$output/gz/gene_info.gz" "$output/ncbi" 1 2026-01-01 test
-run org.sec2pri.HgncTxt "$fixtures/hgnc_withdrawn.tsv" "$fixtures/hgnc_complete.tsv" "$output/hgnc" 1 2026-01-01 test H
-run org.sec2pri.UniProtTxt "$fixtures/uniprot.fasta" "$fixtures/delac_sp.txt" "$fixtures/sec_ac.txt" "$fixtures/uniprot_sprot.dat" "$output/uniprot" 1 2026-01-01 test S
-run org.sec2pri.WikidataTsv "$fixtures/wikidata.tsv" metabolites "$output/wikidata" 2026-01-01 2026-01-01 test Wd
+run org.sec2pri.ChebiTsv "$fixtures/chebi_secondary_ids.tsv" "$fixtures/chebi_compounds.tsv" "$fixtures/chebi_names.tsv" "$output/chebi" 1 2026-01-01 "$provider"
+run org.sec2pri.HmdbXml "$fixtures/hmdb/hmdb.xml" "$fixtures/hmdb/hmdb.xml" "$output/hmdb" 1 2026-01-01 "$provider"
+run org.sec2pri.NcbiTxt "$output/gz/gene_history.gz" "$output/gz/gene_info.gz" "$output/ncbi" 1 2026-01-01 "$provider"
+run org.sec2pri.HgncTxt "$fixtures/hgnc_withdrawn.tsv" "$fixtures/hgnc_complete.tsv" "$output/hgnc" 1 2026-01-01 "$provider" H
+run org.sec2pri.UniProtTxt "$fixtures/uniprot.fasta" "$fixtures/delac_sp.txt" "$fixtures/sec_ac.txt" "$fixtures/uniprot_sprot.dat" "$output/uniprot" 1 2026-01-01 "$provider" S
+run org.sec2pri.WikidataTsv "$fixtures/wikidata.tsv" metabolites "$output/wikidata" 2026-01-01 2026-01-01 "$provider" Wd
 
 "$root/scripts/validate_outputs.sh" ChEBI "$output/chebi"
 "$root/scripts/validate_outputs.sh" HMDB "$output/hmdb"
@@ -92,6 +93,7 @@ check_curies "$output/hmdb/HMDB_secID2priID.sssom.tsv" HMDB https://identifiers.
 check_curies "$output/ncbi/NCBI_secID2priID.sssom.tsv" NCBIGene https://identifiers.org/ncbigene:
 check_curies "$output/uniprot/UniProt_secID2priID.sssom.tsv" UniProtKB https://identifiers.org/uniprot:
 check_curies "$output/wikidata/Wikidata_metabolites_secID2priID.sssom.tsv" wikidata https://identifiers.org/wikidata:
+grep -Fxq '# subject_source: bioregistry:chebi' "$output/chebi/ChEBI_secID2priID.sssom.tsv" || fail 'ChEBI subject_source is not bioregistry:chebi'
 grep -q '^# mapping_set_id: https://w3id.org/sec2pri/mappings/wikidata/metabolites/2026-01-01$' "$output/wikidata/Wikidata_metabolites_secID2priID.sssom.tsv" \
   || fail 'Wikidata mapping_set_id not per subset'
 grep -q $'^HMDB1\tHMDB0$' "$output/hmdb/HMDB_secID2priID.tsv" || fail 'HMDB plain IDs should have no HMDB: prefix'
@@ -109,5 +111,28 @@ done
 # Every SSSOM file must carry the license passed with -Dsec2pri.license.
 for sssom in "$output"/*/*.sssom.tsv; do
   grep -Fxq "# license: $license" "$sssom" || fail "license line missing in $sssom"
+done
+# Withdrawn IDs without replacement: the normal predicate with sssom:NoTermFound and no object label.
+grep -q $'^UniProtKB:DEAD1\t[^\t]*\tIAO:0100001\tterm replaced by\tsssom:NoTermFound\t\t[^\t]*\t1:0\t' "$output/uniprot/UniProt_secID2priID.sssom.tsv" \
+  || fail 'withdrawn ID not written as term replaced by sssom:NoTermFound'
+# Mapping set metadata: provider, description, tool and publication date.
+for sssom in "$output"/*/*.sssom.tsv; do
+  grep -Fxq "# mapping_provider: $provider" "$sssom" || fail "mapping_provider missing in $sssom"
+  grep -q '^# mapping_set_description: Secondary .* release ' "$sssom" || fail "mapping_set_description missing in $sssom"
+  grep -Fxq '# mapping_tool: https://github.com/sec2pri/mapping_preprocessing' "$sssom" || fail "mapping_tool missing in $sssom"
+  # Creators: Denise N. Slenter first for Wikidata, Tooba Abbassi-Daloii first for the other sources.
+  case "$sssom" in */Wikidata_*) first=0000-0001-8449-1318 second=0000-0002-4904-3269 ;; *) first=0000-0002-4904-3269 second=0000-0001-8449-1318 ;; esac
+  [ "$(grep -A2 '^# creator_id:$' "$sssom" | tail -n 2 | tr -d '\r')" = "$(printf '#   - orcid:%s\n#   - orcid:%s' "$first" "$second")" ] \
+    || fail "creator_id missing or in the wrong order in $sssom"
+  grep -Fxq '#   orcid: https://orcid.org/' "$sssom" || fail "orcid prefix missing in $sssom"
+  # Subject and object source: the database's Bioregistry entry, with the release as version.
+  for side in subject object; do
+    grep -q "^# ${side}_source: bioregistry:[a-z]*$" "$sssom" || fail "${side}_source missing in $sssom"
+    grep -q "^# ${side}_source_version: '.*'$" "$sssom" || fail "${side}_source_version missing in $sssom"
+  done
+  grep -Fxq '#   bioregistry: https://bioregistry.io/registry/' "$sssom" || fail "bioregistry prefix missing in $sssom"
+  grep -q "^# publication_date: '[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}'$" "$sssom" || fail "publication_date missing in $sssom"
+  # The version comes from the JAR manifest, so it is only there when testing the JAR.
+  if [ $# -ge 1 ]; then grep -q "^# mapping_tool_version: '" "$sssom" || fail "mapping_tool_version missing in $sssom"; fi
 done
 echo 'All smoke tests passed.'
