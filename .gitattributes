@@ -1,0 +1,2 @@
+# Shell scripts keep LF line endings on every platform (Bash fails on CRLF).
+*.sh text eol=lf
