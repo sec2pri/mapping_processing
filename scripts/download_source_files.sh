@@ -124,7 +124,7 @@ query_wikidata() {
     echo "WARNING: Wikidata query $query_file failed (curl exit code $curl_exit)." >&2
     return 1
   fi
-  if [[ ! "$http_status" =~ ^2[0-9][0-9]$ ]] || ! head -n 1 "$temporary" | grep -q '^?' ||
+  if [[ ! "$http_status" =~ ^2[0-9][0-9]$ ]] || ! grep -q '^?' < <(head -n 1 "$temporary") ||
     grep -qiE 'TimeoutException|<html' "$temporary"; then
     echo "WARNING: Wikidata query $query_file returned an error (HTTP $http_status):" >&2
     head -n 5 "$temporary" >&2
