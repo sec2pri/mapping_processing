@@ -101,6 +101,8 @@ For every processed datasource (`<SOURCE>`), the pipeline enforces a strict head
 4. **`<SOURCE>_secID2priID.sssom.tsv`**: Standardized SSSOM mapping metadata file with explicit predicate mappings (`IAO:0100001`, or `oboInOwl:consider` for split mappings).
    * IDs are CURIEs with Bioregistry prefixes that resolve through identifiers.org: `CHEBI`, `HGNC`, `HMDB`, `NCBIGene`, `UniProtKB` and `wikidata` (e.g. `NCBIGene:3`, `HMDB:HMDB0000001`). The plain TSV and `.bridge` files keep the IDs as the database writes them (`3`, `HMDB0000001`).
    * `mapping_set_id` is `https://w3id.org/sec2pri/mappings/<source>/<release date>` (Wikidata: `.../wikidata/<subset>/<date>`).
+   * Withdrawn IDs without a replacement are written with the same predicate and `sssom:NoTermFound` as object (empty object label, cardinality `1:0`).
+   * Mapping set metadata: `license` (from the source's config), `mapping_date` (the upstream release date), `publication_date` (the date the file was generated), `mapping_provider` (the source's `provider` URL), `mapping_set_description`, `mapping_set_version`, `mapping_tool` (this repository), `mapping_tool_version` (the Maven project version, from the JAR manifest) `creator_id` (ORCIDs: Tooba Abbassi-Daloii and Denise N. Slenter; for Wikidata in the reverse order), and `subject_source`/`object_source` (the database's Bioregistry entry, e.g. `bioregistry:chebi`) with the release as `subject_source_version`/`object_source_version`.
    * `mapping_justification` is `semapv:UnspecifiedMatching` for every mapping: the mappings come from the upstream databases' own records of merged, replaced and withdrawn IDs, and how each database decided them is not documented per mapping.
      > **Note:** the intended term is `semapv:BackgroundKnowledgeBasedMatching`. The released SSSOM schema (1.0.0) does not allow it yet; the development schema does. Change `MAPPING_JUSTIFICATION` in `OutputWriter.java` (and the smoke tests) to `semapv:BackgroundKnowledgeBasedMatching` when a new SSSOM release is available.
    * Mappings or withdrawn IDs that an upstream file lists more than once are written once.
@@ -230,6 +232,18 @@ done
 * **Wikidata:** the tab-separated results of the three SPARQL queries; output files are named `Wikidata_<subset>_*`.
 
 **`outputDir`:** The directory in which the output files will be saved.
+
+### Validate and convert the SSSOM files
+
+```shell
+# Validate against the SSSOM schema with sssom-py (the database workflows run this too)
+bash scripts/validate_sssom.sh datasources/*/recentData/*.sssom.tsv
+
+# Convert to SSSOM RDF (Turtle, .ttl), OWL (RDF/XML, .owl) and SSSOM JSON (.json)
+bash scripts/convert_sssom.sh converted datasources/*/recentData/*.sssom.tsv
+```
+
+Both scripts need [uv](https://docs.astral.sh/uv/), which runs a pinned version of sssom-py without installing it (set `SSSOM_PY_VERSION` to use another). `convert_sssom.sh` checks that every output file parses. In GitHub Actions, the **Convert SSSOM to RDF, OWL and JSON** workflow (`sssom2rdf.yml`) runs after each successful scheduled or manual database build on the default branch: it downloads that build's artifact, validates and converts its SSSOM files, and uploads the gzipped results (`.ttl.gz`, `.owl.gz`, `.json.gz` and the `.sssom.tsv.gz`) as `<source>_sssom_converted`. A mapping set is converted only when it changed since the last conversion: a checksum of the SSSOM files (without `publication_date`) and of the conversion scripts is stored as `<source>_sssom_checksum` and compared on the next run. Started manually, it converts the latest successful build of every source, or of one source; tick *force* to convert an unchanged mapping set again.
 
 ---
 
