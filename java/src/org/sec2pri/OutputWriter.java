@@ -6,7 +6,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.Map;
@@ -65,6 +69,28 @@ public final class OutputWriter {
     /** Base of the mapping set IDs: <base><output name>/<release date>, e.g. .../chebi/2026-12-04. */
     static final String MAPPING_SET_ID_BASE = "https://w3id.org/sec2pri/mappings/";
 
+    /** SSSOM mapping_tool: the code that wrote the mapping set. */
+    static final String MAPPING_TOOL = "https://github.com/sec2pri/mapping_preprocessing";
+
+    /** SSSOM creator_id: the people who put the mapping sets in their published form. */
+    static final String ORCID_ABBASSI_DALOII = "orcid:0000-0002-4904-3269";  // Tooba Abbassi-Daloii
+    static final String ORCID_SLENTER = "orcid:0000-0001-8449-1318";         // Denise N. Slenter
+
+    /** Creators in order: Denise N. Slenter first for Wikidata, Tooba Abbassi-Daloii first for the other sources. */
+    static List<String> creators(SourceConfig config) {
+        return "Wikidata".equals(config.getSourceName())
+            ? Arrays.asList(ORCID_SLENTER, ORCID_ABBASSI_DALOII)
+            : Arrays.asList(ORCID_ABBASSI_DALOII, ORCID_SLENTER);
+    }
+
+    /**
+     * SSSOM mapping_tool_version: the Maven project version, from the JAR manifest. It is null when
+     * the classes run outside the JAR (e.g. compiled stubs), and the field is then left out.
+     */
+    static String toolVersion() {
+        return OutputWriter.class.getPackage() == null ? null : OutputWriter.class.getPackage().getImplementationVersion();
+    }
+
     /**
      * SSSOM prefix of each source's IDs (Bioregistry prefixes) and its expansion. The IRIs resolve
      * through identifiers.org, e.g. NCBIGene:3 -> https://identifiers.org/ncbigene:3.
@@ -77,6 +103,29 @@ public final class OutputWriter {
         PREFIX_IRIS.put("NCBIGene", "https://identifiers.org/ncbigene:");
         PREFIX_IRIS.put("UniProtKB", "https://identifiers.org/uniprot:");
         PREFIX_IRIS.put("wikidata", "https://identifiers.org/wikidata:");
+    }
+
+    /**
+     * SSSOM subject_source and object_source: the source database as a Bioregistry entry
+     * (https://bioregistry.io/registry/<key>). Subject and object come from the same database.
+     */
+    private static final Map<String, String> BIOREGISTRY_KEYS = new LinkedHashMap<>();
+    static {
+        BIOREGISTRY_KEYS.put("CHEBI", "chebi");
+        BIOREGISTRY_KEYS.put("HGNC", "hgnc");
+        BIOREGISTRY_KEYS.put("HMDB", "hmdb");
+        BIOREGISTRY_KEYS.put("NCBIGene", "ncbigene");
+        BIOREGISTRY_KEYS.put("UniProtKB", "uniprot");
+        BIOREGISTRY_KEYS.put("wikidata", "wikidata");
+    }
+
+    static String sourceCurie(SourceConfig config) {
+        String key = BIOREGISTRY_KEYS.get(config.getCuriePrefix());
+        if (key == null) {
+            throw new IllegalStateException("No Bioregistry entry configured for " + config.getSourceName()
+                + " (CURIE prefix '" + config.getCuriePrefix() + "'); add it to OutputWriter.BIOREGISTRY_KEYS.");
+        }
+        return "bioregistry:" + key;
     }
 
     private static String prefixIri(SourceConfig config) {
@@ -92,6 +141,17 @@ public final class OutputWriter {
      * The ID as an SSSOM CURIE. IDs that already carry the prefix (CHEBI:15377, HGNC:5) are kept;
      * others get it added (HMDB0000001 -> HMDB:HMDB0000001, 3 -> NCBIGene:3, Q42 -> wikidata:Q42).
      */
+    /** SSSOM mapping_set_description: what the set contains and which upstream release it comes from. */
+    static String mappingSetDescription(SourceConfig config) {
+        String name = config.getOutputName().replace('_', ' ');
+        String release = config.getReleaseVersion().equals(config.getReleaseDate())
+            ? config.getReleaseDate()
+            : config.getReleaseVersion() + " (" + config.getReleaseDate() + ")";
+        return "Secondary (merged, replaced, split or withdrawn) identifiers of " + name
+            + " mapped to their current primary identifier(s), with sssom:NoTermFound for withdrawn identifiers"
+            + " without replacement, as recorded by " + config.getSourceName() + " release " + release + ".";
+    }
+
     static String curie(String id, SourceConfig config) {
         String prefix = config.getCuriePrefix() + ":";
         return id.startsWith(prefix) ? id : prefix + id;
@@ -128,10 +188,14 @@ public final class OutputWriter {
 
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(sssomFile), StandardCharsets.UTF_8))) {
             writer.write("# comment: " + SSSOM_COMMENT + "\n");
+            writer.write("# creator_id:\n");
+            for (String creator : creators(config)) writer.write("#   - " + creator + "\n");
             writer.write("# curie_map:\n");
             writer.write("#   " + config.getCuriePrefix() + ": '" + prefixIri + "'\n");
+            writer.write("#   bioregistry: https://bioregistry.io/registry/\n");
             writer.write("#   IAO: http://purl.obolibrary.org/obo/IAO_\n");
             writer.write("#   oboInOwl: http://www.geneontology.org/formats/oboInOwl#\n");
+            writer.write("#   orcid: https://orcid.org/\n");
             writer.write("#   semapv: https://w3id.org/semapv/vocab/\n");
             writer.write("#   sssom: https://w3id.org/sssom/\n");
             if (config.getLicense().isEmpty()) {
@@ -140,10 +204,28 @@ public final class OutputWriter {
             } else {
                 writer.write("# license: " + config.getLicense() + "\n");
             }
+            // mapping_date: when the upstream source asserted the mappings (its release date);
+            // publication_date: when this file was generated.
             writer.write("# mapping_date: '" + config.getReleaseDate() + "'\n");
+            String provider = config.getProvider();
+            if (provider != null && provider.matches("https?://\\S+")) {
+                writer.write("# mapping_provider: " + provider + "\n");
+            } else {
+                System.err.println("[WARN] Provider of " + config.getSourceName() + " is not a URL (" + provider
+                    + "); the SSSOM mapping_provider field is left out.");
+            }
+            writer.write("# mapping_set_description: " + mappingSetDescription(config) + "\n");
             writer.write("# mapping_set_id: " + mappingSetId + "\n");
             writer.write("# mapping_set_title: " + mappingSetTitle + "\n");
             writer.write("# mapping_set_version: '" + config.getReleaseVersion() + "'\n");
+            writer.write("# mapping_tool: " + MAPPING_TOOL + "\n");
+            String toolVersion = toolVersion();
+            if (toolVersion != null) writer.write("# mapping_tool_version: '" + toolVersion + "'\n");
+            writer.write("# object_source: " + sourceCurie(config) + "\n");
+            writer.write("# object_source_version: '" + config.getReleaseVersion() + "'\n");
+            writer.write("# publication_date: '" + LocalDate.now(ZoneOffset.UTC) + "'\n");
+            writer.write("# subject_source: " + sourceCurie(config) + "\n");
+            writer.write("# subject_source_version: '" + config.getReleaseVersion() + "'\n");
 
             writer.write("subject_id\tsubject_label\tpredicate_id\tpredicate_label\tobject_id\tobject_label\tmapping_justification\tmapping_cardinality\tcomment\n");
 
@@ -182,10 +264,11 @@ public final class OutputWriter {
             for (WithdrawnEntry entry : mappingData.getWithdrawnEntries()) {
                 String subjectId      = curie(entry.getSecondaryId(), config);
                 String subjectLabel   = sanitize(entry.getSecondaryLabel());
-                String predicateId    = "oboInOwl:consider";
-                String predicateLabel = "";
+                // SSSOM pattern for "no replacement": the normal predicate with sssom:NoTermFound as object.
+                String predicateId    = "IAO:0100001";
+                String predicateLabel = "term replaced by";
                 String objectId       = "sssom:NoTermFound";
-                String objectLabel    = "Withdrawn Entry";
+                String objectLabel    = "";
                 String cardinality    = "1:0";
                 String comment        = "Withdrawn entry with no replacement.";
 
