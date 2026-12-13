@@ -12,3 +12,6 @@ removed.txt
 /datasources/*/recentData
 java/test/classes/
 java/test/output/
+
+# Personal editor settings
+.vscode/
