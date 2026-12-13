@@ -369,6 +369,11 @@ jobs:
           echo "SSSOM check passed."
 
 # ---------------------------------------------------------
+      - name: Set up uv (runs sssom-py)
+        uses: astral-sh/setup-uv@v6
+      - name: Validate SSSOM files (sssom-py)
+        shell: bash
+        run: bash scripts/validate_sssom.sh datasources/hgnc/recentData/*.sssom.tsv
       # RegEx and Diff test vs Zenodo Baseline
       # ---------------------------------------------------------
       - name: RegEx and Diff test

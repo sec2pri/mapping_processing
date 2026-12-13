@@ -12,6 +12,7 @@ on:
       - 'scripts/run_mappings.sh'
       - 'scripts/validate_outputs.sh'
       - 'scripts/compare_mapping.sh'
+      - 'scripts/validate_sssom.sh'
   schedule:
     - cron: '0 0 1,15 * *'  # 1st and 15th of each month
 
@@ -78,6 +79,11 @@ jobs:
               "$out/${name}_secID2priID.tsv"
           done
 
+      - name: Set up uv (runs sssom-py)
+        uses: astral-sh/setup-uv@v6
+      - name: Validate SSSOM files (sssom-py)
+        shell: bash
+        run: bash scripts/validate_sssom.sh datasources/wikidata/recentData/*.sssom.tsv
       - uses: actions/upload-artifact@v4
         with:
           name: wikidata_processed

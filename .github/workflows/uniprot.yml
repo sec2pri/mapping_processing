@@ -57,5 +57,10 @@ jobs:
           bash scripts/compare_mapping.sh \
             "datasources/uniprot/data/$comparison_file" \
             "$out/$comparison_file"
+      - name: Set up uv (runs sssom-py)
+        uses: astral-sh/setup-uv@v6
+      - name: Validate SSSOM files (sssom-py)
+        shell: bash
+        run: bash scripts/validate_sssom.sh datasources/uniprot/recentData/*.sssom.tsv
       - uses: actions/upload-artifact@v4
         with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: error}
