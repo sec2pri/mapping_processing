@@ -1,5 +1,5 @@
-%% sec2pri mapping pipeline. The same diagram is embedded in README.md; keep both in sync.
-%% Render: GitHub shows it in the README; or npx -p @mermaid-js/mermaid-cli mmdc -i docs/pipeline.mmd -o docs/pipeline.svg
+%% sec2pri mapping pipeline, shown in README.md as the exported docs/pipeline.svg: export again after every change.
+%% Export (from the repository root): npx -y -p @mermaid-js/mermaid-cli mmdc -i docs/pipeline.mmd -o docs/pipeline.svg
 flowchart TD
     subgraph Monitoring["1. Release tracking (GitHub Actions)"]
         B1["Schedule: 1st and 15th of each month<br/>(all sources), or started manually"]
