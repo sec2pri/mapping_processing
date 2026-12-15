@@ -137,10 +137,6 @@ public final class OutputWriter {
         return iri;
     }
 
-    /**
-     * The ID as an SSSOM CURIE. IDs that already carry the prefix (CHEBI:15377, HGNC:5) are kept;
-     * others get it added (HMDB0000001 -> HMDB:HMDB0000001, 3 -> NCBIGene:3, Q42 -> wikidata:Q42).
-     */
     /** SSSOM mapping_set_description: what the set contains and which upstream release it comes from. */
     static String mappingSetDescription(SourceConfig config) {
         String name = config.getOutputName().replace('_', ' ');
@@ -152,6 +148,10 @@ public final class OutputWriter {
             + " without replacement, as recorded by " + config.getSourceName() + " release " + release + ".";
     }
 
+    /**
+     * The ID as an SSSOM CURIE. IDs that already carry the prefix (CHEBI:15377, HGNC:5) are kept;
+     * others get it added (HMDB0000001 -> HMDB:HMDB0000001, 3 -> NCBIGene:3, Q42 -> wikidata:Q42).
+     */
     static String curie(String id, SourceConfig config) {
         String prefix = config.getCuriePrefix() + ":";
         return id.startsWith(prefix) ? id : prefix + id;
