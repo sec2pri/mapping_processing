@@ -34,7 +34,8 @@ jobs:
         with: {distribution: temurin, java-version: '11', cache: maven}
 
       # Same script as local runs: runs the SPARQL queries in datasources/wikidata/queries
-      # on QLever, rejects error responses, and saves the query date as release date.
+      # on QLever, rejects error responses, and saves the query date as release date, the
+      # QLever index description and the date of the Wikidata dump it was built from.
       - name: Query Wikidata
         shell: bash
         run: |
@@ -44,11 +45,22 @@ jobs:
           bash scripts/download_source_files.sh wikidata
 
           REL_DATE=$(<"$data_dir/release_date.txt")
+          DUMP_DATE=unknown
+          INDEX=unknown
+          [ -s "$data_dir/dump_date.txt" ] && DUMP_DATE=$(<"$data_dir/dump_date.txt")
+          [ -s "$data_dir/index.txt" ] && INDEX=$(<"$data_dir/index.txt")
           echo "Query date: $REL_DATE"
-          if [ -s "$data_dir/index.txt" ]; then
-            echo "QLever index: $(<"$data_dir/index.txt")"
-          fi
+          echo "Wikidata dump date: $DUMP_DATE"
+          echo "QLever index: $INDEX"
           echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
+          {
+            echo "### Wikidata source"
+            echo "| | |"
+            echo "| :--- | :--- |"
+            echo "| **Query date** | $REL_DATE |"
+            echo "| **Wikidata dump** (QLever index built from) | $DUMP_DATE |"
+            echo "| **QLever index** | $INDEX |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
       # otherwise the artifact of the latest successful earlier run of this workflow.

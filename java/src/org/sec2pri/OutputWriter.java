@@ -143,9 +143,10 @@ public final class OutputWriter {
         String release = config.getReleaseVersion().equals(config.getReleaseDate())
             ? config.getReleaseDate()
             : config.getReleaseVersion() + " (" + config.getReleaseDate() + ")";
+        String note = config.getReleaseNote().isEmpty() ? "" : "; " + config.getReleaseNote();
         return "Secondary (merged, replaced, split or withdrawn) identifiers of " + name
             + " mapped to their current primary identifier(s), with sssom:NoTermFound for withdrawn identifiers"
-            + " without replacement, as recorded by " + config.getSourceName() + " release " + release + ".";
+            + " without replacement, as recorded by " + config.getSourceName() + " release " + release + note + ".";
     }
 
     /**

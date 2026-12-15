@@ -212,11 +212,19 @@ run_wikidata() {
     echo "WARNING: Wikidata query date is invalid in $data_dir/release_date.txt: $release_date" >&2
     return 1
   fi
-  # Wikidata has no release numbers: the query date is both version and date.
+  # Wikidata has no release numbers: the query date is both version and date. The SSSOM
+  # description also names the Wikidata dump that the QLever index was built from, when known.
+  local release_note=""
+  if [ -s "$data_dir/dump_date.txt" ]; then
+    release_note="queried on QLever, built from the Wikidata dump of $(<"$data_dir/dump_date.txt")"
+    if [ -s "$data_dir/index.txt" ] && grep -q 'updated LIVE' "$data_dir/index.txt"; then
+      release_note+=" with live updates"
+    fi
+  fi
   for subset_query in $subsets; do
     subset=${subset_query%%:*}
     echo "Generating Wikidata $subset mappings for $release_date..."
-    java -Dsec2pri.license="$license" -cp "$jar" "$java_class" \
+    java -Dsec2pri.license="$license" -Dsec2pri.releaseNote="$release_note" -cp "$jar" "$java_class" \
       "$data_dir/$subset.tsv" "$subset" "$output_dir" \
       "$release_date" "$release_date" "$provider" "$system_code" || return $?
   done

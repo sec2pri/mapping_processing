@@ -11,6 +11,10 @@ public class SourceConfig {
     // -Dsec2pri.license=<URL> (from the "license" value in datasources/<source>/config).
     // Empty when unknown: the SSSOM license field is then left out rather than guessed.
     private final String license = System.getProperty("sec2pri.license", "").trim();
+    // Extra detail on the upstream release for the SSSOM mapping_set_description, set with
+    // -Dsec2pri.releaseNote=<text>; e.g. the Wikidata dump that the QLever index was built from.
+    // Empty when there is nothing to add.
+    private final String releaseNote = System.getProperty("sec2pri.releaseNote", "").trim();
     // Base name of the output files; defaults to the source name. Lets one source write several
     // mapping sets, e.g. Wikidata_gene_secID2priID.tsv and Wikidata_protein_secID2priID.tsv.
     private String outputName;
@@ -45,6 +49,7 @@ public class SourceConfig {
     public String getSystemCode() { return systemCode; }
     public String getCuriePrefix() { return curiePrefix; }
     public String getLicense() { return license; }
+    public String getReleaseNote() { return releaseNote; }
     public String getOutputName() { return outputName != null ? outputName : sourceName; }
 
     public SourceConfig withOutputName(String outputName) {
