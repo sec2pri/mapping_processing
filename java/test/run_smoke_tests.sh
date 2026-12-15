@@ -19,7 +19,7 @@ else
   classes="$root/java/test/classes"
   rm -rf "$classes"; mkdir -p "$classes"
   mapfile -t sources < <(find "$stubs" "$root/java/src" -name '*.java')
-  javac -Xlint:all -d "$classes" "${sources[@]}"
+  javac --release 11 -Xlint:all -d "$classes" "${sources[@]}"
   echo "Smoke tests against stubs"
 fi
 
