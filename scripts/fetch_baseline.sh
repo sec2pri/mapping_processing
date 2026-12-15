@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fetches the previous version of a source's mapping file(s), to compare the new build with,
 # into datasources/<source>/data/ (where the workflows' comparison steps look for them):
-#   1. If datasources/<source>/config sets zenodo_record=<record ID>: from that Zenodo record
-#      (a published release). Every file must be in the record, or the script fails.
+#   1. If datasources/zenodo.config sets zenodo_record=<record ID>: from that Zenodo record,
+#      the published release of all sources, if it contains all of this source's files.
 #   2. Otherwise: from the artifact of the latest successful run of the same workflow,
 #      preferably on the default branch (any branch while the default branch has none).
 #   3. If neither is available: a warning, and the comparison is skipped as before.
@@ -22,50 +22,51 @@ data_dir="datasources/$source_name/data"
 mkdir -p "$data_dir"
 
 zenodo_record=""
-# shellcheck disable=SC1090
-[ -f "datasources/$source_name/config" ] && zenodo_record=$(. "datasources/$source_name/config"; echo "${zenodo_record:-}")
+if [ -f datasources/zenodo.config ]; then
+  # shellcheck disable=SC1091
+  zenodo_record=$(. datasources/zenodo.config; echo "${zenodo_record:-}")
+fi
 
 report() {
   echo "Baseline: $1"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "baseline=$1" >> "$GITHUB_OUTPUT"; fi
 }
 
-# 1. A published release on Zenodo.
+# 1. The published release on Zenodo, if it has all of this source's files.
 if [ -n "$zenodo_record" ]; then
   record=$(curl --fail --silent --show-error --location --retry 3 "https://zenodo.org/api/records/$zenodo_record")
+  urls=()
   for file in "$@"; do
     url=$(printf '%s' "$record" | jq -r --arg key "$file" '.files[]? | select(.key == $key) | .links.self' | head -n 1)
     if [ -z "$url" ]; then
-      echo "ERROR: $file is not in Zenodo record $zenodo_record (zenodo_record in datasources/$source_name/config)." >&2
-      exit 1
+      echo "::warning::$file is not in Zenodo record $zenodo_record (datasources/zenodo.config); $source_name is compared with its latest successful earlier run instead."
+      urls=()
+      break
     fi
-    curl --fail --silent --show-error --location --retry 3 --output "$data_dir/$file" "$url"
+    urls+=("$url")
   done
-  report "Zenodo record $zenodo_record"
-  exit 0
+  if [ "${#urls[@]}" -eq "$#" ]; then
+    i=0
+    for file in "$@"; do
+      curl --fail --silent --show-error --location --retry 3 --output "$data_dir/$file" "${urls[$i]}"
+      i=$((i + 1))
+    done
+    report "Zenodo record $zenodo_record"
+    exit 0
+  fi
 fi
 
 # 2. The artifact of the latest successful earlier run of this workflow.
 if ! command -v gh >/dev/null 2>&1 || [ -z "${GITHUB_REPOSITORY:-}" ]; then
-  echo "::warning::No baseline: no zenodo_record for $source_name, and no gh/GITHUB_REPOSITORY to find an earlier run; the comparison is skipped."
+  echo "::warning::No baseline: no zenodo_record (datasources/zenodo.config), and no gh/GITHUB_REPOSITORY to find an earlier run; the comparison is skipped."
   report "none"
   exit 0
 fi
 repo="$GITHUB_REPOSITORY"
-default_branch=$(gh api "repos/$repo" --jq '.default_branch')
-latest_run() {  # [branch]
-  local args=(--repo "$repo" --workflow "$workflow" --status success --limit 10 --json databaseId)
-  if [ -n "${1:-}" ]; then args+=(--branch "$1"); fi
-  gh run list "${args[@]}" --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID:-0})][0].databaseId // empty"
-}
-run_id=$(latest_run "$default_branch")
-where="$default_branch"
-if [ -z "$run_id" ]; then
-  run_id=$(latest_run)
-  where="any branch"
-fi
-if [ -z "$run_id" ]; then
-  echo "::warning::No baseline: no zenodo_record for $source_name and no earlier successful run of $workflow; the comparison is skipped."
+# The latest successful run that still has the artifact (a run that stopped early has none).
+read -r run_id where < <(bash "$(dirname "$0")/latest_artifact_run.sh" "$workflow" "$artifact") || true
+if [ -z "${run_id:-}" ]; then
+  echo "::warning::No baseline for $source_name: no zenodo_record (datasources/zenodo.config) and no earlier successful run of $workflow with the artifact $artifact; the comparison is skipped."
   report "none"
   exit 0
 fi
@@ -84,4 +85,4 @@ for file in "$@"; do
   fi
   cp "$download_dir/$file" "$data_dir/$file"
 done
-report "run $run_id of $workflow ($where)"
+report "run $run_id of $workflow (branch $where)"
