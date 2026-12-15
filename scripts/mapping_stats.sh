@@ -12,11 +12,14 @@
 #   label mappings    all name-synonym rows
 # Labels are counted as distinct strings: one label shared by several entries counts once.
 #
-# Usage: bash scripts/mapping_stats.sh
+# Usage: bash scripts/mapping_stats.sh [source]
+#   source  only this datasource (e.g. chebi, wikidata); default: every datasource
 # Prints a plain table, then the cells for the LaTeX table: "IDs; labels" per column
 # (underscores in the names escaped as \_).
 set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source_dir="${1:-*}"
+source_dir=${source_dir,,}
 
 # Distinct values of columns 1 and 2, and the row count, of a TSV file without its header.
 # Column 1 values equal to $3 are left out of the distinct count (used for WITHDRAWN).
@@ -31,7 +34,7 @@ count_columns() {
 thousands() { printf '%s' "$1" | sed -E ':a; s/^([0-9]+)([0-9]{3})/\1,\2/; ta'; }
 
 rows=()
-for file in "$repo_root"/datasources/*/recentData/*_secID2priID.tsv; do
+for file in "$repo_root"/datasources/$source_dir/recentData/*_secID2priID.tsv; do
   [ -e "$file" ] || continue
   name=$(basename "$file" _secID2priID.tsv)
   dir=$(dirname "$file")
