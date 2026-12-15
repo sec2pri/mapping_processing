@@ -1,5 +1,8 @@
 name: Build NCBI mappings
-on: {workflow_dispatch: {}}
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 1,15 * *'  # 1st and 15th of each month, like the other sources
 permissions: {contents: read, actions: read}
 jobs:
   build:

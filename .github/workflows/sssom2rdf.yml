@@ -38,6 +38,7 @@ on:
       - 'scripts/convert_sssom.sh'
       - 'scripts/sssom_rdf_check.py'
       - 'scripts/validate_sssom.sh'
+      - 'scripts/latest_artifact_run.sh'
 
 permissions:
   contents: read
@@ -59,6 +60,9 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
       - name: Select the database builds to convert
         id: select
         shell: bash
@@ -83,16 +87,23 @@ jobs:
           while read -r source workflow artifact; do
             run_id=""
             if [ "$EVENT" = workflow_run ]; then
-              # Only the build that triggered this run.
+              # Only the build that triggered this run, if it built anything: a run that
+              # stopped early (UniProt without a new release) has no artifact.
               [ "$(basename "$RUN_PATH")" = "$workflow" ] || continue
+              found=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" \
+                --jq ".artifacts[] | select(.name == \"$artifact\") | .id")
+              if [ -z "$found" ]; then
+                echo "::notice::Run $RUN_ID of $workflow has no artifact $artifact (nothing was built); nothing to convert."
+                continue
+              fi
               run_id="$RUN_ID"
             else
-              # Manual or pull request: the latest successful build of each (selected) source.
+              # Manual or pull request: the latest successful build of each (selected) source
+              # that still has its artifact.
               if [ -n "${SOURCE:-}" ] && [ "$SOURCE" != all ] && [ "$SOURCE" != "$source" ]; then continue; fi
-              run_id=$(gh run list --repo "$REPO" --workflow "$workflow" --status success --limit 1 \
-                --json databaseId --jq '.[0].databaseId // empty')
-              if [ -z "$run_id" ]; then
-                echo "::warning::No successful run of $workflow found; $source is skipped."
+              read -r run_id _ < <(GITHUB_REPOSITORY="$REPO" bash scripts/latest_artifact_run.sh "$workflow" "$artifact") || true
+              if [ -z "${run_id:-}" ]; then
+                echo "::warning::No successful run of $workflow with the artifact $artifact found; $source is skipped."
                 continue
               fi
             fi
