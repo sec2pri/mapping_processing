@@ -20,32 +20,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          . datasources/uniprot/config
-          # e.g. "UniProtKB/Swiss-Prot Release 2026_04 of 04-Nov-2026"
-          current=$(curl --fail --silent --show-error --location --retry 3 "$reldate_url" |
-            sed -nE 's#^UniProtKB/Swiss-Prot Release ([0-9]{4}_[0-9]{2}) of .*$#\1#p' | head -n 1)
-          if [ -z "$current" ]; then
-            echo "::error::Could not read the UniProt release number from $reldate_url"
-            exit 1
-          fi
-
-          previous=""
-          read -r run_id _ < <(bash scripts/latest_artifact_run.sh uniprot.yml uniprot_release) || true
-          if [ -n "${run_id:-}" ] && gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
-              --name uniprot_release --dir previous_release; then
-            previous=$(tr -d '[:space:]' < previous_release/release.txt)
-          fi
-          echo "Current UniProt release: $current; last built: ${previous:-unknown}"
-
-          build=true
-          if [ "$EVENT" = schedule ] && [ "$current" = "$previous" ]; then
-            build=false
-            echo "::notice::UniProt release $current was already built (run $run_id); nothing to do."
-          fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+        run: bash scripts/check_new_release.sh uniprot uniprot.yml
 
   build:
     name: Build UniProt mappings

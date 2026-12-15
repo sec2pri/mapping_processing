@@ -15,6 +15,9 @@ on:
       - 'scripts/fetch_baseline.sh'
       - 'scripts/mapping_stats.sh'
       - 'datasources/zenodo.config'
+      - 'datasources/hmdb/check_hmdb_release.js'
+      - '.github/ISSUE_TEMPLATE/HMDB_NEW_RELEASE.md'
+      - 'scripts/create_or_update_issue.sh'
   schedule:
     - cron: '0 0 1,15 * *'
 
@@ -24,8 +27,55 @@ permissions:
   issues: write
 
 jobs:
+  # Checks the HMDB download site for a release newer than the date in datasources/hmdb/config.
+  # A new release is only reported, in an issue: HMDB downloads need a subscription, so the
+  # new archive must first be put on Google Drive (or used locally) by hand.
+  release:
+    name: Check for a new HMDB release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Install Puppeteer and Stealth Plugins
+        run: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
+
+      - name: Check HMDB website for new release
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/hmdb/config
+          {
+            echo "CONFIG_RELEASE=$release"
+            echo "CONFIG_DATE=$date"
+            echo "WEBSITE_RELEASE_DATE=$date"
+            echo "NEW_RELEASE_FOUND=false"
+          } >> "$GITHUB_ENV"
+
+          HMDB_BASELINE_DATE="$date" node datasources/hmdb/check_hmdb_release.js || true
+
+      - name: Report the new release in an issue
+        if: env.NEW_RELEASE_FOUND == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/HMDB_NEW_RELEASE.md
+          echo "::warning::New HMDB release on the download site ($WEBSITE_RELEASE_DATE); not processed. See the issue for the steps."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  # Builds the HMDB copy on Google Drive, with the release and date in datasources/hmdb/config.
+  # Not on schedule: that copy changes only by hand, and a push of the updated config (or a
+  # manual run) then builds it.
   process_hmdb:
     name: Process HMDB
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       # ---------------------------------------------------------
@@ -45,17 +95,6 @@ jobs:
           cache: maven
 
       # ---------------------------------------------------------
-      # Node & Puppeteer setup
-      # ---------------------------------------------------------
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: '24'
-
-      - name: Install Puppeteer and Stealth Plugins
-        run: npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
-
-      # ---------------------------------------------------------
       # Python & gdown setup
       # ---------------------------------------------------------
       - name: Set up Python
@@ -65,34 +104,6 @@ jobs:
 
       - name: Install gdown
         run: pip install --quiet gdown
-
-      # ---------------------------------------------------------
-      # Check Website for New Release
-      # ---------------------------------------------------------
-      - name: Check HMDB website for new release
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "WEBSITE_RELEASE_DATE=2021-11-17" >> $GITHUB_ENV
-          echo "NEW_RELEASE_FOUND=false" >> $GITHUB_ENV
-
-          node datasources/hmdb/check_hmdb_release.js || true
-
-      # ---------------------------------------------------------
-      # Trigger Issue if New Release Available on Website
-      # ---------------------------------------------------------
-      - name: Trigger issue for new website release
-        if: env.NEW_RELEASE_FOUND == 'true'
-        uses: peter-evans/create-issue-from-file@v6
-        with:
-          title: "🚀 New HMDB Release Available on Download Site (${{ env.WEBSITE_RELEASE_DATE }})"
-          content-filepath: |
-            A new release was detected on the HMDB download page:
-            - **Website Release Date:** `${{ env.WEBSITE_RELEASE_DATE }}`
-            - **Current Repository Baseline:** `2021-11-17` (Version 5.0)
-            - **Action Required:** Update the Google Drive dataset file and update the File ID in repo secrets/config.
-            - **Run Link:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          labels: "hmdb, new-release-available"
 
       # ---------------------------------------------------------
       # Download Dataset from Google Drive via gdown
@@ -114,10 +125,11 @@ jobs:
             exit 1
           fi
 
-          rel_date="${WEBSITE_RELEASE_DATE:-2021-11-17}"
-          echo "RESOLVED_INPUT_FILE=$target_zip" >> $GITHUB_ENV
-          echo "RELEASE_NUMBER=$rel_date" >> $GITHUB_ENV
-          echo "RELEASE_DATE=$rel_date" >> $GITHUB_ENV
+          # The release of the Drive copy, as in local runs (scripts/run_mappings.sh).
+          . datasources/hmdb/config
+          echo "RESOLVED_INPUT_FILE=$target_zip" >> "$GITHUB_ENV"
+          echo "RELEASE_NUMBER=$release" >> "$GITHUB_ENV"
+          echo "RELEASE_DATE=$date" >> "$GITHUB_ENV"
 
           echo "Downloaded dataset details:"
           ls -lh "$target_zip"

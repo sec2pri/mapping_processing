@@ -14,6 +14,9 @@ on:
       - 'scripts/fetch_baseline.sh'
       - 'scripts/mapping_stats.sh'
       - 'datasources/zenodo.config'
+      - 'scripts/upstream_release.sh'
+      - 'scripts/check_new_release.sh'
+      - 'scripts/latest_artifact_run.sh'
   schedule:
     - cron: '0 0 1,15 * *'
 
@@ -23,8 +26,29 @@ permissions:
   issues: write
 
 jobs:
+  # ChEBI releases about monthly; the release number is read from the chebi.obo header.
+  # A scheduled run stops here when the current release was already built (the release is
+  # kept as the chebi_release artifact), instead of downloading and building it again.
+  # Started by hand, by a push or by a pull request, it always builds.
+  release:
+    name: Check for a new ChEBI release
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the current release with the last build
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check_new_release.sh chebi chebi.yml
+
   process_chebi:
     name: Process ChEBI
+    needs: release
+    if: needs.release.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       # ---------------------------------------------------------
@@ -387,6 +411,12 @@ jobs:
         with:
           name: chebi_processed_data
           path: datasources/chebi/recentData/*
+
+      # Uploaded after every check passed, so it records only a release whose build passed.
+      - name: Upload the built release number
+        if: success()
+        uses: actions/upload-artifact@v6
+        with: {name: chebi_release, path: datasources/chebi/data/release.txt, if-no-files-found: error}
 
 # ---------------------------------------------------------
       # Issue Management

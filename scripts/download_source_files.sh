@@ -198,36 +198,8 @@ case "$source_name" in
   hgnc)
     data_dir="$repo_root/datasources/hgnc/data"
     mkdir -p "$data_dir"
-    if ! hgnc_listing=$(
-      curl --fail --location --silent --get \
-        "https://storage.googleapis.com/storage/v1/b/public-download-files/o" \
-        --data-urlencode "prefix=hgnc/archive/archive/quarterly/tsv/" \
-        --data-urlencode "maxResults=1000" \
-        --data-urlencode "fields=items(name)"
-    ); then
-      echo "WARNING: Could not retrieve the HGNC archive file listing from the upstream server." >&2
-      exit 1
-    fi
-    if ! hgnc_dates=$(
-      printf '%s\n' "$hgnc_listing" |
-        grep -oE '"name"[[:space:]]*:[[:space:]]*"[^"]+"' |
-        sed -E 's/^.*: "([^"]+)"$/\1/' |
-        sed -nE 's#^.*/(hgnc_complete_set|withdrawn)_([0-9]{4}-[0-9]{2}-[0-9]{2})\.txt$#\1 \2#p' |
-        awk '
-          $1 == "hgnc_complete_set" { complete[$2] = 1 }
-          $1 == "withdrawn" { withdrawn[$2] = 1 }
-          END {
-            for (date in complete) {
-              if (date in withdrawn && date > latest) latest = date
-            }
-            if (latest != "") print latest
-          }
-        '
-    ); then
-      echo "WARNING: Could not parse the HGNC archive file listing." >&2
-      exit 1
-    fi
-    if [ -z "$hgnc_dates" ]; then
+    # The newest quarterly archive date that has both a complete set and a withdrawn file.
+    if ! hgnc_dates=$(bash scripts/upstream_release.sh hgnc); then
       echo "WARNING: Could not identify the latest HGNC input files upstream." >&2
       exit 1
     fi
@@ -357,11 +329,22 @@ case "$source_name" in
     done
     if [ "$download_failed" -eq 0 ]; then
       printf '%s\n' "$wikidata_date" > "$data_dir/release_date.txt"
-      # Record which Wikidata dump the endpoint was built from, for traceability.
+      # Record which Wikidata dump the endpoint was built from, for traceability: the index
+      # description (index.txt), e.g. "Complete Wikidata, TTL from ... (latest-all.ttl.bz2 from
+      # 23.11.2026 munged, ...), updated LIVE", and the date of that dump (dump_date.txt).
+      rm -f "$data_dir/index.txt" "$data_dir/dump_date.txt"
       if index_name=$(fetch_text "$endpoint?cmd=stats" | sed -nE 's/^[[:space:]]*"name-index":[[:space:]]*"(.*)",?[[:space:]]*$/\1/p' | head -n 1) &&
         [ -n "$index_name" ]; then
         printf '%s\n' "$index_name" > "$data_dir/index.txt"
         echo "QLever index: $index_name"
+        dump_date=$(printf '%s\n' "$index_name" |
+          sed -nE 's/.*latest-all\.ttl\.bz2 from ([0-9]{2})\.([0-9]{2})\.([0-9]{4}).*/\3-\2-\1/p' | head -n 1)
+        if [ -n "$dump_date" ]; then
+          printf '%s\n' "$dump_date" > "$data_dir/dump_date.txt"
+          echo "Wikidata dump date: $dump_date"
+        else
+          echo "WARNING: Could not find the Wikidata dump date in the QLever index description." >&2
+        fi
       else
         echo "WARNING: Could not read the QLever index description from $endpoint?cmd=stats." >&2
       fi
