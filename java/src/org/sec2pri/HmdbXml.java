@@ -41,13 +41,16 @@ public class HmdbXml {
         try (InputStream fileStream = new FileInputStream(inputFile);
              InputStream xmlStream = getXmlInputStream(inputFile, fileStream)) {
 
+            // JDK 24+ ships jaxp.properties limits (100,000) that count even &amp; escapes;
+            // HMDB has far more. Safe to lift: DTDs and external entities are disabled below.
+            // Set as system properties, which every JDK since 7u45 reads and which take
+            // precedence over jaxp.properties; the StAX factory of older JDKs (such as 11)
+            // rejects these names as factory properties.
+            System.setProperty("jdk.xml.maxGeneralEntitySizeLimit", "0");
+            System.setProperty("jdk.xml.totalEntitySizeLimit", "0");
             XMLInputFactory factory = XMLInputFactory.newInstance();
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
             factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-            // JDK 24+ ships jaxp.properties limits (100,000) that count even &amp; escapes;
-            // HMDB has far more. Safe to lift: DTDs and external entities are disabled above.
-            factory.setProperty("jdk.xml.maxGeneralEntitySizeLimit", "0");
-            factory.setProperty("jdk.xml.totalEntitySizeLimit", "0");
 
             XMLStreamReader reader = factory.createXMLStreamReader(xmlStream);
 
