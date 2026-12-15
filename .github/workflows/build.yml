@@ -17,17 +17,23 @@ concurrency:
 
 jobs:
   java:
-    name: Build and smoke-test converters
+    name: Build and smoke-test converters (Java ${{ matrix.java }})
     runs-on: ubuntu-latest
+    # Every LTS release from the minimum on. The code is compiled for Java 11
+    # (maven.compiler.release), the version BridgeDb 3.x builds and tests with, so the
+    # same JAR has to run on newer JDKs too; 25 is also what runs locally on new installs.
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['11', '17', '21', '25']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
-        with: {distribution: temurin, java-version: '11', cache: maven}
+        with: {distribution: temurin, java-version: '${{ matrix.java }}', cache: maven}
 
       # Same build command the data workflows and scripts/run_mappings.sh rely on.
       - name: Build JAR
-        working-directory: java
-        run: mvn -B -ntp clean package assembly:single -Dmaven.compiler.showWarnings=true
+        run: mvn -B -ntp clean package -Dmaven.compiler.showWarnings=true
 
       # Fast run: converters compiled against the BridgeDb/Derby stubs in java/test/stubs.
       - name: Smoke tests (stubs)
@@ -39,9 +45,9 @@ jobs:
 
       - name: Upload smoke test output
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: smoke_test_output
+          name: smoke_test_output_java${{ matrix.java }}
           path: java/test/output/
 
   lint:
@@ -50,7 +56,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # ShellCheck is preinstalled on ubuntu-latest; .shellcheckrc holds the repository settings.
+      # A pinned ShellCheck instead of the one preinstalled on the runner, which changes with the
+      # runner image. v0.12.0 is also what the VS Code ShellCheck extension ships. It goes first on
+      # PATH, so actionlint uses it too.
+      - name: Install ShellCheck
+        env:
+          SHELLCHECK_VERSION: v0.12.0
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" |
+            tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
+
+      # .shellcheckrc holds the repository settings.
       # Style and info notes are not failures, warnings and errors are.
       - name: ShellCheck
         run: |
