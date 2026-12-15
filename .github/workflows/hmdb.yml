@@ -12,11 +12,13 @@ on:
       - '.github/workflows/hmdb.yml'
       - 'java/src/org/sec2pri/**'
       - 'datasources/hmdb/config'
+      - 'scripts/fetch_baseline.sh'
   schedule:
     - cron: '0 0 1,15 * *'
 
 permissions:
   contents: read
+  actions: read  # to download the previous run's artifact (baseline)
   issues: write
 
 jobs:
@@ -117,6 +119,14 @@ jobs:
 
           echo "Downloaded dataset details:"
           ls -lh "$target_zip"
+
+      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
+      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      - name: Fetch previous mappings (baseline)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_baseline.sh hmdb hmdb.yml hmdb_processed_data HMDB_secID2priID.tsv
 
       # ---------------------------------------------------------
       # Build Java Project

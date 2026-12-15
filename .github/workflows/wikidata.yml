@@ -14,11 +14,13 @@ on:
       - 'scripts/compare_mapping.sh'
       - 'scripts/validate_sssom.sh'
       - 'scripts/check_id_patterns.sh'
+      - 'scripts/fetch_baseline.sh'
   schedule:
     - cron: '0 0 1,15 * *'  # 1st and 15th of each month
 
 permissions:
   contents: read
+  actions: read  # to download the previous run's artifact (baseline)
 
 jobs:
   process_wikidata:
@@ -45,6 +47,19 @@ jobs:
             echo "QLever index: $(<"$data_dir/index.txt")"
           fi
           echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
+
+      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
+      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      - name: Fetch previous mappings (baseline)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          . datasources/wikidata/config
+          files=()
+          for subset_query in $subsets; do files+=("Wikidata_${subset_query%%:*}_secID2priID.tsv"); done
+          bash scripts/fetch_baseline.sh wikidata wikidata.yml wikidata_processed "${files[@]}"
 
       - name: Build
         run: mvn -B clean package

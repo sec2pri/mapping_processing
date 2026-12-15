@@ -7,11 +7,13 @@ on:
       - '.github/workflows/hgnc.yml'
       - 'java/src/org/sec2pri/**'
       - 'datasources/hgnc/config'
+      - 'scripts/fetch_baseline.sh'
   schedule:
     - cron: '0 0 1,15 * *'
 
 permissions:
   contents: read
+  actions: read  # to download the previous run's artifact (baseline)
   issues: write
 
 jobs:
@@ -128,6 +130,14 @@ jobs:
           echo "RESOLVED_SEC_IDS_FILE=$target_sec" >> $GITHUB_ENV
 
           ls -lh "$target_input" "$target_sec"
+
+      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
+      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      - name: Fetch previous mappings (baseline)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_baseline.sh hgnc hgnc.yml hgnc_processed_data HGNC_secID2priID.tsv
 
       # ---------------------------------------------------------
       # Build
