@@ -24,8 +24,8 @@ jobs:
           echo "Detected Release: $REL (Date: $REL_DATE)"
           echo "RELEASE_NUMBER=$REL" >> "$GITHUB_ENV"
           echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
-      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
-      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
       - name: Fetch previous mappings (baseline)
         shell: bash
         env:

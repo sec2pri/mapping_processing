@@ -16,8 +16,8 @@ jobs:
           wget --tries=5 "$gene_info_url" -O "$gene_info_file"
           release_date=$(bash scripts/remote_modified_date.sh "$gene_history_url" "$gene_info_url")
           echo "RELEASE_DATE=$release_date" >> "$GITHUB_ENV"
-      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
-      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
       - name: Fetch previous mappings (baseline)
         shell: bash
         env:

@@ -15,6 +15,7 @@ on:
       - 'scripts/validate_sssom.sh'
       - 'scripts/check_id_patterns.sh'
       - 'scripts/fetch_baseline.sh'
+      - 'datasources/zenodo.config'
   schedule:
     - cron: '0 0 1,15 * *'  # 1st and 15th of each month
 
@@ -48,8 +49,8 @@ jobs:
           fi
           echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
 
-      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
-      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
       - name: Fetch previous mappings (baseline)
         shell: bash
         env:

@@ -12,6 +12,7 @@ on:
       - 'scripts/run_mappings.sh'
       - 'scripts/validate_sssom.sh'
       - 'scripts/fetch_baseline.sh'
+      - 'datasources/zenodo.config'
   schedule:
     - cron: '0 0 1,15 * *'
 
@@ -71,8 +72,8 @@ jobs:
 
           ls -lh "$data_dir/$sec_ids_file" "$data_dir/$compounds_file" "$data_dir/$names_file"
 
-      # The previous mappings to compare with: the Zenodo release set as zenodo_record in the
-      # config, otherwise the artifact of the latest successful earlier run of this workflow.
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
       - name: Fetch previous mappings (baseline)
         shell: bash
         env:
