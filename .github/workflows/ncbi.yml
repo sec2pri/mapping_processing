@@ -80,5 +80,14 @@ jobs:
       - name: Validate SSSOM files (sssom-py)
         shell: bash
         run: bash scripts/validate_sssom.sh datasources/ncbi/recentData/*.sssom.tsv
+      # Descriptive statistics as in the manuscript table: kept in the artifact and shown in
+      # the run summary.
+      - name: Mapping statistics
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/mapping_stats.sh | tee datasources/ncbi/recentData/mapping_stats.txt
+          { echo '```'; cat datasources/ncbi/recentData/mapping_stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v6
         with: {name: ncbi_processed, path: 'datasources/ncbi/recentData/', if-no-files-found: error}

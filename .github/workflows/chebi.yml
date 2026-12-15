@@ -12,6 +12,7 @@ on:
       - 'scripts/run_mappings.sh'
       - 'scripts/validate_sssom.sh'
       - 'scripts/fetch_baseline.sh'
+      - 'scripts/mapping_stats.sh'
       - 'datasources/zenodo.config'
   schedule:
     - cron: '0 0 1,15 * *'
@@ -367,6 +368,15 @@ jobs:
             echo "COUNT=0" >> $GITHUB_ENV
             echo "PERCENTAGE=0.00" >> $GITHUB_ENV
           fi
+
+      # Descriptive statistics as in the manuscript table: kept in the artifact and shown in
+      # the run summary.
+      - name: Mapping statistics
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/mapping_stats.sh | tee datasources/chebi/recentData/mapping_stats.txt
+          { echo '```'; cat datasources/chebi/recentData/mapping_stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # ---------------------------------------------------------
       # Upload Artifacts
