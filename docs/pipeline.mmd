@@ -3,9 +3,9 @@
 flowchart TD
     subgraph Monitoring["1. Release tracking (GitHub Actions)"]
         B1["Schedule: 1st and 15th of each month<br/>(all sources), or started manually"]
-        B2{"HMDB: new release on the<br/>download page? (Puppeteer)"}
-        B3["Open a GitHub issue"]
-        B4{"UniProt (scheduled): release in reldate.txt<br/>newer than the last build?"}
+        B2{"HMDB: download page newer than the<br/>date in hmdb/config? (Puppeteer)"}
+        B3["GitHub issue with the update steps<br/>(Google Drive or local copy, then config);<br/>no automatic build on schedule"]
+        B4{"ChEBI, HGNC, UniProt (scheduled):<br/>upstream release newer than the last build?"}
         B5["Stop: nothing to build"]
     end
 
@@ -41,9 +41,9 @@ flowchart TD
         E4["SSSOM schema validation<br/>(sssom-py 0.4.17)"]
         E8["Baseline (fetch_baseline.sh): Zenodo release<br/>(datasources/zenodo.config) or previous successful build"]
         E5["Added and removed mappings<br/>vs the baseline"]
-        E6["Build artifacts<br/>(ChEBI, HGNC, HMDB: also when a check fails)"]
-        E7["GitHub issue: update report (ChEBI, HGNC, HMDB),<br/>build failure (HGNC, HMDB)"]
-        H1["mapping_stats.sh<br/>(statistics in the run summary + artifact)"]
+        E6["Build artifacts<br/>(all sources, also when a check fails)"]
+        E7["GitHub issue per source<br/>(all sources, not for pull requests):<br/>update report (release, changes,<br/>statistics); build failure"]
+        H1["mapping_stats.sh<br/>(statistics in the run summary,<br/>artifact and issue)"]
     end
 
     subgraph Conversion["6. SSSOM conversion (sssom2rdf.yml)"]
@@ -68,6 +68,7 @@ flowchart TD
     E8 --> E5
     E1 & E2 & E3 & E4 & E5 --> E6
     E6 --> E7
+    H1 --> E7
     E6 -->|successful build| F1
     F1 -->|yes| F2 --> F3
     F1 -->|no| F4
