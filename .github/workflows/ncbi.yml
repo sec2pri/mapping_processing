@@ -17,8 +17,7 @@ jobs:
           release_date=$(bash scripts/remote_modified_date.sh "$gene_history_url" "$gene_info_url")
           echo "RELEASE_DATE=$release_date" >> "$GITHUB_ENV"
       - name: Build
-        working-directory: java
-        run: mvn -B clean package assembly:single
+        run: mvn -B clean package
       - name: Process
         shell: bash
         run: |
@@ -57,10 +56,18 @@ jobs:
           bash scripts/compare_mapping.sh \
             "datasources/ncbi/data/$comparison_file" \
             "$out/$comparison_file"
+      # Every primary (or WITHDRAWN) and secondary ID must match the source's ID pattern
+      # in the BridgeDb data source registry (datasources.tsv).
+      - name: Check ID patterns (BridgeDb)
+        shell: bash
+        run: bash scripts/check_id_patterns.sh "Entrez Gene" datasources/ncbi/recentData/NCBI_secID2priID.tsv
       - name: Set up uv (runs sssom-py)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
+        with:
+          # The cache key; the default looks for Python requirement files, which this repository has none of.
+          cache-dependency-glob: scripts/*_sssom.sh
       - name: Validate SSSOM files (sssom-py)
         shell: bash
         run: bash scripts/validate_sssom.sh datasources/ncbi/recentData/*.sssom.tsv
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: {name: ncbi_processed, path: 'datasources/ncbi/recentData/', if-no-files-found: error}

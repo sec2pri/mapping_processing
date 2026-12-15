@@ -168,7 +168,10 @@ jobs:
 
       - name: Set up uv (runs sssom-py)
         if: steps.changed.outputs.changed == 'true'
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
+        with:
+          # The cache key; the default looks for Python requirement files, which this repository has none of.
+          cache-dependency-glob: scripts/*_sssom.sh
 
       - name: Validate SSSOM files (sssom-py)
         if: steps.changed.outputs.changed == 'true'
@@ -188,7 +191,7 @@ jobs:
       # The files are already gzipped: zipping them again for the artifact gains nothing.
       - name: Upload converted files
         if: steps.changed.outputs.changed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.source }}_sssom_converted
           path: output/
@@ -199,7 +202,7 @@ jobs:
       # Not for pull requests: their test conversions must not stop a real one.
       - name: Upload checksum of the converted mapping set
         if: steps.changed.outputs.changed == 'true' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.source }}_sssom_checksum
           path: checksum/sha256.txt

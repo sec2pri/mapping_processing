@@ -27,13 +27,13 @@ jobs:
       # Checkout
       # ---------------------------------------------------------
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # ---------------------------------------------------------
       # Java setup
       # ---------------------------------------------------------
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '11'
@@ -74,12 +74,11 @@ jobs:
       # ---------------------------------------------------------
       - name: Build Java
         shell: bash
-        working-directory: java
         run: |
           set -euo pipefail
-          mvn -B clean package assembly:single
+          mvn -B clean package
           echo "Generated Maven files:"
-          ls -lh target/
+          ls -lh java/target/
 
       # ---------------------------------------------------------
       # Process
@@ -283,7 +282,10 @@ jobs:
 
           echo "SSSOM check passed."
       - name: Set up uv (runs sssom-py)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
+        with:
+          # The cache key; the default looks for Python requirement files, which this repository has none of.
+          cache-dependency-glob: scripts/*_sssom.sh
       - name: Validate SSSOM files (sssom-py)
         shell: bash
         run: bash scripts/validate_sssom.sh datasources/chebi/recentData/*.sssom.tsv
@@ -301,15 +303,24 @@ jobs:
 
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
           CHEBI_ID=$(awk -F '\t' '$1 == "ChEBI" {print $10}' datasources.tsv)
-
-          awk -F '\t' '{print $1}' "$new" > column1.txt
-          awk -F '\t' '{print $2}' "$new" > column2.txt
-
-          if grep -nqvE "$CHEBI_ID" "column1.txt"; then
-            echo "All lines in primary column match pattern."
-          else
-            echo "Error: At least one line in primary column does not match pattern."
+          if [ -z "$CHEBI_ID" ]; then
+            echo "Error: no ChEBI pattern found in the BridgeDb datasources.tsv."
             exit 1
+          fi
+          # The BridgeDb pattern (e.g. ^(CHEBI:)?\d+$) is a Java regex: \d needs grep -P.
+          CLEAN_CHEBI_ID=$(echo "$CHEBI_ID" | sed 's/^\^//; s/\$$//')
+          pattern="^(?:${CLEAN_CHEBI_ID}|WITHDRAWN)$"
+
+          # Without the header line, which would never match.
+          tail -n +2 "$new" | cut -f1 | tr -d '\r' > column1.txt
+          tail -n +2 "$new" | cut -f2 | tr -d '\r' > column2.txt
+
+          if grep -q -v -P "$pattern" column1.txt; then
+            echo "Error: At least one line in primary column does not match pattern ($pattern):"
+            grep -n -v -P "$pattern" column1.txt | head -n 20
+            exit 1
+          else
+            echo "All lines in primary column match pattern ($pattern)."
           fi
 
           if [ -f "$old" ] && [ -s "$old" ]; then
@@ -351,7 +362,7 @@ jobs:
       # ---------------------------------------------------------
       - name: Upload processed data artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: chebi_processed_data
           path: datasources/chebi/recentData/*
@@ -362,27 +373,26 @@ jobs:
       - name: Create or update issue on success
         if: success()
         id: create_issue
-        uses: JasonEtco/create-an-issue@v2
+        shell: bash
+        # Not JasonEtco/create-an-issue, which runs on the deprecated Node.js 20.
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE: "ChEBI"  # Set to "HMDB", "UniProt", "HGNC", etc. in other workflows
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           ADDED: ${{ env.ADDED }}
           REMOVED: ${{ env.REMOVED }}
           COUNT: ${{ env.COUNT }}
           PERCENTAGE: ${{ env.PERCENTAGE }}
-        with:
-          filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
-          update_existing: true
 
       - name: Bump issue with comment
         if: success() && env.COUNT != 0
-        uses: peter-evans/create-or-update-comment@v4
+        uses: peter-evans/create-or-update-comment@v5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           issue-number: ${{ steps.create_issue.outputs.number }}
           body: |
-            📊 **${{ env.SOURCE }} Update Statistics (vs Zenodo baseline):**
+            📊 **ChEBI Update Statistics (vs Zenodo baseline):**
             - **Added pairs:** ${{ env.ADDED }}
             - **Removed pairs:** ${{ env.REMOVED }}
             - **Total modified pairs:** ${{ env.COUNT }}
