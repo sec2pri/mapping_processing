@@ -29,7 +29,7 @@ fi
 
 if [ ! -s "$jar" ]; then
   echo "Executable JAR not found: $jar" >&2
-  echo "Build it first: mvn -f java/pom.xml clean package assembly:single" >&2
+  echo "Build it first: mvn clean package (from the repository root)" >&2
   exit 1
 fi
 
