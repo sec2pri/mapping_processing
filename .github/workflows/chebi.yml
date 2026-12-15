@@ -14,6 +14,10 @@ on:
       - 'scripts/fetch_baseline.sh'
       - 'scripts/mapping_stats.sh'
       - 'datasources/zenodo.config'
+      - 'scripts/update_report.sh'
+      - 'scripts/create_or_update_issue.sh'
+      - '.github/ISSUE_TEMPLATE/ISSUE_UPDATE.md'
+      - '.github/ISSUE_TEMPLATE/ISSUE_FAIL.md'
       - 'scripts/upstream_release.sh'
       - 'scripts/check_new_release.sh'
       - 'scripts/latest_artifact_run.sh'
@@ -44,6 +48,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check_new_release.sh chebi chebi.yml
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "ChEBI"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   process_chebi:
     name: Process ChEBI
@@ -100,6 +115,7 @@ jobs:
       # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
       # otherwise the artifact of the latest successful earlier run of this workflow.
       - name: Fetch previous mappings (baseline)
+        id: baseline
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -327,14 +343,13 @@ jobs:
         run: bash scripts/validate_sssom.sh datasources/chebi/recentData/*.sssom.tsv
 
       # ---------------------------------------------------------
-      # RegEx and Diff test vs Zenodo Baseline
+      # RegEx test with the expected prefix (the comparison with the baseline is in the update report)
       # ---------------------------------------------------------
-      - name: RegEx and Diff test
+      - name: RegEx test (BridgeDb pattern with prefix)
         run: |
           set -euo pipefail
           chmod +x datasources/chebi/config
           . datasources/chebi/config
-          old="datasources/chebi/data/$comparison_file"
           new="datasources/chebi/recentData/$comparison_file"
 
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
@@ -357,40 +372,6 @@ jobs:
             exit 1
           else
             echo "All lines in primary column match pattern ($pattern)."
-          fi
-
-          if [ -f "$old" ] && [ -s "$old" ]; then
-            cat "$old" | sort | tr -d "\r" > ids_old.txt
-            cat "$new" | sort | tr -d "\r" > ids_new.txt
-            diff -u ids_old.txt ids_new.txt > diff.txt || true
-
-            added=$(grep '^+CHEBI' diff.txt | sed 's/^+//g') || true
-            removed=$(grep '^-CHEBI' diff.txt | sed 's/^-//g') || true
-
-            count_removed=$(echo "$removed" | grep -c '.' || true)
-            count_added=$(echo "$added" | grep -c '.' || true)
-            total_changed=$((count_added + count_removed))
-
-            total_old=$(wc -l < ids_old.txt | tr -d ' ')
-            if [ "$total_old" -gt 0 ]; then
-              percentage=$(awk -v changed="$total_changed" -v total="$total_old" 'BEGIN { printf "%.2f", (changed / total) * 100 }')
-            else
-              percentage="0.00"
-            fi
-
-            echo "Added id pairs: $count_added"
-            echo "Removed id pairs: $count_removed"
-            echo "Total changed: $total_changed ($percentage%)"
-
-            echo "ADDED=$count_added" >> $GITHUB_ENV
-            echo "REMOVED=$count_removed" >> $GITHUB_ENV
-            echo "COUNT=$total_changed" >> $GITHUB_ENV
-            echo "PERCENTAGE=$percentage" >> $GITHUB_ENV
-          else
-            echo "ADDED=0" >> $GITHUB_ENV
-            echo "REMOVED=0" >> $GITHUB_ENV
-            echo "COUNT=0" >> $GITHUB_ENV
-            echo "PERCENTAGE=0.00" >> $GITHUB_ENV
           fi
 
       # Descriptive statistics as in the manuscript table: kept in the artifact and shown in
@@ -418,35 +399,48 @@ jobs:
         uses: actions/upload-artifact@v6
         with: {name: chebi_release, path: datasources/chebi/data/release.txt, if-no-files-found: error}
 
-# ---------------------------------------------------------
-      # Issue Management
       # ---------------------------------------------------------
-      - name: Create or update issue on success
-        if: success()
-        id: create_issue
+      # Issues (not for pull requests: their checks show the result)
+      # ---------------------------------------------------------
+      # The update report: release, ID mappings added and removed since the baseline, and the
+      # mapping statistics. One open issue per source, updated by every successful build.
+      - name: Create or update the update report issue
+        if: success() && github.event_name != 'pull_request'
+        id: report
         shell: bash
-        # Not JasonEtco/create-an-issue, which runs on the deprecated Node.js 20.
-        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE: "ChEBI"  # Set to "HMDB", "UniProt", "HGNC", etc. in other workflows
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "ChEBI"
+          BASELINE: ${{ steps.baseline.outputs.baseline }}
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          ADDED: ${{ env.ADDED }}
-          REMOVED: ${{ env.REMOVED }}
-          COUNT: ${{ env.COUNT }}
-          PERCENTAGE: ${{ env.PERCENTAGE }}
+        run: |
+          set -euo pipefail
+          changed=$(bash scripts/update_report.sh chebi report.md)
+          echo "ID mappings added or removed since the baseline: $changed"
+          REPORT=$(<report.md) bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
 
-      - name: Bump issue with comment
-        if: success() && env.COUNT != 0
-        uses: peter-evans/create-or-update-comment@v5
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          issue-number: ${{ steps.create_issue.outputs.number }}
-          body: |
-            📊 **ChEBI Update Statistics (vs Zenodo baseline):**
-            - **Added pairs:** ${{ env.ADDED }}
-            - **Removed pairs:** ${{ env.REMOVED }}
-            - **Total modified pairs:** ${{ env.COUNT }}
-            - **Percentage change:** ${{ env.PERCENTAGE }}%
+      # A comment for every build with changed mappings, so the issue keeps their history.
+      - name: Comment on the issue when mappings changed
+        if: >-
+          success() && steps.report.outputs.changed != '' &&
+          steps.report.outputs.changed != 'unknown' && steps.report.outputs.changed != '0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.report.outputs.number }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          { echo "📊 **ChEBI: mappings changed** ([workflow run]($RUN_URL))"; echo; cat report.md; } > comment.md
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
 
-            📦 **Workflow Artifacts & Log Output:** [View Run ${{ github.run_id }} Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "ChEBI"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

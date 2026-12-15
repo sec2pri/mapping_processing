@@ -5,14 +5,9 @@ labels: data-update
 
 ### {{ env.SOURCE }} Dataset Update Summary
 
-A new release of **{{ env.SOURCE }}** has been processed and verified against the Zenodo baseline.
+The latest build of **{{ env.SOURCE }}** passed all quality checks. This issue shows the report of the latest build; a comment is added for every build with changed mappings.
 
-| Metric | Value |
-| :--- | :--- |
-| **Added ID Pairs** | {{ env.ADDED }} |
-| **Removed ID Pairs** | {{ env.REMOVED }} |
-| **Total Modified Pairs** | {{ env.COUNT }} |
-| **Percentage Change** | {{ env.PERCENTAGE }}% |
+{{ env.REPORT }}
 
 ---
 

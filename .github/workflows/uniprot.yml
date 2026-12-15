@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 0 1,15 * *'  # 1st and 15th of each month, like the other sources
-permissions: {contents: read, actions: read}
+permissions: {contents: read, actions: read, issues: write}
 jobs:
   # UniProt releases about every 8 weeks. A scheduled run stops here when the current release
   # was already built (the release number is kept as the uniprot_release artifact), instead
@@ -21,6 +21,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check_new_release.sh uniprot uniprot.yml
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "UniProt"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   build:
     name: Build UniProt mappings
@@ -50,6 +61,7 @@ jobs:
       # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
       # otherwise the artifact of the latest successful earlier run of this workflow.
       - name: Fetch previous mappings (baseline)
+        id: baseline
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,9 +121,57 @@ jobs:
           bash scripts/mapping_stats.sh | tee datasources/uniprot/recentData/mapping_stats.txt
           { echo '```'; cat datasources/uniprot/recentData/mapping_stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v6
-        with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: error}
+      - name: Upload processed data artifacts
+        if: always()  # also when a check fails, to inspect the output
+        uses: actions/upload-artifact@v6
+        with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: warn}
       # Uploaded last, so it records only a release whose build passed every check.
       - name: Upload the built release number
         uses: actions/upload-artifact@v6
         with: {name: uniprot_release, path: datasources/uniprot/data/release.txt, if-no-files-found: error}
+
+      # ---------------------------------------------------------
+      # Issues (not for pull requests: their checks show the result)
+      # ---------------------------------------------------------
+      # The update report: release, ID mappings added and removed since the baseline, and the
+      # mapping statistics. One open issue per source, updated by every successful build.
+      - name: Create or update the update report issue
+        if: success() && github.event_name != 'pull_request'
+        id: report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "UniProt"
+          BASELINE: ${{ steps.baseline.outputs.baseline }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          changed=$(bash scripts/update_report.sh uniprot report.md)
+          echo "ID mappings added or removed since the baseline: $changed"
+          REPORT=$(<report.md) bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
+
+      # A comment for every build with changed mappings, so the issue keeps their history.
+      - name: Comment on the issue when mappings changed
+        if: >-
+          success() && steps.report.outputs.changed != '' &&
+          steps.report.outputs.changed != 'unknown' && steps.report.outputs.changed != '0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.report.outputs.number }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          { echo "📊 **UniProt: mappings changed** ([workflow run]($RUN_URL))"; echo; cat report.md; } > comment.md
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "UniProt"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
