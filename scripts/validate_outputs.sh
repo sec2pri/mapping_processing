@@ -17,4 +17,14 @@ names=$(tail -n+2 "$output_dir/$names_file" | wc -l | tr -d ' ')
 [ "$primary" -gt 0 ] || { echo 'No primary IDs'; exit 1; }
 [ "$pairs" -gt 0 ] || { echo 'No secondary mappings'; exit 1; }
 if [ "$allow_empty_names" != true ]; then [ "$names" -gt 0 ] || { echo 'No name/synonym mappings'; exit 1; }; fi
+# Primary ID consistency: every primary ID a secondary ID maps to (WITHDRAWN aside) is in the
+# primary ID list.
+missing=$(comm -23 \
+  <(tail -n+2 "$output_dir/${source_name}_secID2priID.tsv" | cut -f1 | tr -d '\r' | grep -vx 'WITHDRAWN' | LC_ALL=C sort -u) \
+  <(tail -n+2 "$output_dir/${source_name}_priIDs.tsv" | cut -f1 | tr -d '\r' | LC_ALL=C sort -u))
+if [ -n "$missing" ]; then
+  echo "Mapped primary IDs missing from ${source_name}_priIDs.tsv ($(printf '%s\n' "$missing" | wc -l | tr -d ' ')), the first ones:"
+  printf '%s\n' "$missing" | head -n 20
+  exit 1
+fi
 echo "primary=$primary pairs=$pairs names=$names"
