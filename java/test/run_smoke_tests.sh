@@ -35,12 +35,12 @@ run org.sec2pri.HgncTxt "$fixtures/hgnc_withdrawn.tsv" "$fixtures/hgnc_complete.
 run org.sec2pri.UniProtTxt "$fixtures/uniprot.fasta" "$fixtures/delac_sp.txt" "$fixtures/sec_ac.txt" "$fixtures/uniprot_sprot.dat" "$output/uniprot" 1 2026-01-01 "$provider" S
 run org.sec2pri.WikidataTsv "$fixtures/wikidata.tsv" metabolites "$output/wikidata" 2026-01-01 2026-01-01 "$provider" Wd
 
-"$root/scripts/validate_outputs.sh" ChEBI "$output/chebi"
-"$root/scripts/validate_outputs.sh" HMDB "$output/hmdb"
-"$root/scripts/validate_outputs.sh" NCBI "$output/ncbi"
-"$root/scripts/validate_outputs.sh" HGNC "$output/hgnc"
-"$root/scripts/validate_outputs.sh" UniProt "$output/uniprot"
-"$root/scripts/validate_outputs.sh" Wikidata_metabolites "$output/wikidata"
+bash "$root/scripts/validate_outputs.sh" ChEBI "$output/chebi"
+bash "$root/scripts/validate_outputs.sh" HMDB "$output/hmdb"
+bash "$root/scripts/validate_outputs.sh" NCBI "$output/ncbi"
+bash "$root/scripts/validate_outputs.sh" HGNC "$output/hgnc"
+bash "$root/scripts/validate_outputs.sh" UniProt "$output/uniprot"
+bash "$root/scripts/validate_outputs.sh" Wikidata_metabolites "$output/wikidata"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 grep -q $'CHEBI:15377\tCHEBI:42857' "$output/chebi/ChEBI_secID2priID.tsv" || fail 'ChEBI secondary_ids.tsv pair missing'
