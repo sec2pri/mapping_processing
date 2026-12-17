@@ -1,8 +1,12 @@
 source=HMDB
-release=SET_RELEASE
-# Set this to the download date used for the HMDB archive.
-date=SET_DATE
-provider=SET_PROVIDER_URL
+release=5.0
+# HMDB release date; the archive has no global release or download date field.
+date=2021-11-17
+provider=https://hmdb.ca/
+# License of the source data, inherited by the mapping set (SSSOM license field). CC BY-NC 4.0 per the
+# FAIR checklist (R1.1) on https://www.hmdb.ca/about: "All data and metadata in the HMDB are released under
+# the Creative Commons (CC) Attribution-NonCommercial (NC) 4.0 International Licensing condition."
+license=https://creativecommons.org/licenses/by-nc/4.0/
 url=SET_HMDB_ZIP_URL
 archive_file=hmdb_metabolites.zip
 input_file=hmdb_metabolites.zip

@@ -1,0 +1,21 @@
+ID   TEST_HUMAN              Reviewed;         4 AA.
+AC   P12345; QOLD1;
+DE   RecName: Full=Test protein alpha {ECO:0000305};
+DE            Short=TPA;
+DE            EC=1.2.3.4 {ECO:0000269|PubMed:123};
+DE   AltName: Full=Old test protein;
+DE   AltName: CD_antigen=CD999;
+DE   Flags: Precursor;
+DE   Contains:
+DE     RecName: Full=Test peptide chain;
+DE              EC=5.6.7.8;
+GN   Name=TPA1 {ECO:0000312|HGNC:HGNC:1}; Synonyms=TPX, TPY
+GN   {ECO:0000303|PubMed:456};
+GN   and
+GN   Name=TPA2;
+OS   Homo sapiens (Human).
+//
+ID   GONE_HUMAN              Reviewed;         4 AA.
+AC   P99999;
+DE   RecName: Full=Not in this FASTA;
+//

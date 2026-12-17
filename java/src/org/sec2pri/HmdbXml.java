@@ -23,24 +23,31 @@ public class HmdbXml {
         File outputDir = new File(args[2]);
 
         String releaseVer  = args.length > 3 ? args[3] : "current";
-        String releaseDate = args.length > 4 ? args[4] : "2026-01-01";
+        // Fallback: HMDB 5.0 "All Metabolites" release date on https://hmdb.ca/downloads
+        String releaseDate = args.length > 4 ? args[4] : "2021-11-17";
         String provider    = args.length > 5 ? args[5] : "https://hmdb.ca/";
         String sysCode     = args.length > 6 ? args[6] : "Ch";
 
-        // Correct constructor call in HmdbXml.java:
         SourceConfig config = new SourceConfig(
-            "HMDB",                  // sourceName
-            sysCode,                 // systemCode ("Ch")
-            releaseVer,              // releaseVersion ("5.0")
-            releaseDate,             // releaseDate ("2021-11-02")
-            provider,                // provider ("https://hmdb.ca/")
-            "HMDB_name2synonym.tsv"  // synonymFileName
+            "HMDB",
+            releaseVer,
+            releaseDate,
+            provider,
+            sysCode,
+            "HMDB"
         );
         MappingData mappingData = new MappingData();
 
         try (InputStream fileStream = new FileInputStream(inputFile);
              InputStream xmlStream = getXmlInputStream(inputFile, fileStream)) {
 
+            // JDK 24+ ships jaxp.properties limits (100,000) that count even &amp; escapes;
+            // HMDB has far more. Safe to lift: DTDs and external entities are disabled below.
+            // Set as system properties, which every JDK since 7u45 reads and which take
+            // precedence over jaxp.properties; the StAX factory of older JDKs (such as 11)
+            // rejects these names as factory properties.
+            System.setProperty("jdk.xml.maxGeneralEntitySizeLimit", "0");
+            System.setProperty("jdk.xml.totalEntitySizeLimit", "0");
             XMLInputFactory factory = XMLInputFactory.newInstance();
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
             factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
@@ -51,6 +58,7 @@ public class HmdbXml {
             String primaryId = null;
             String primaryName = null;
             String status = null;
+            String updateDate = null;
             List<String> secondaryIds = new ArrayList<>();
             List<String> synonyms = new ArrayList<>();
             boolean insideMetabolite = false;
@@ -71,6 +79,7 @@ public class HmdbXml {
                             primaryId = null;
                             primaryName = null;
                             status = null;
+                            updateDate = null;
                             secondaryIds.clear();
                             synonyms.clear();
                         } else if ("secondary_accessions".equals(currentTag)) {
@@ -101,6 +110,8 @@ public class HmdbXml {
                                 primaryName = text;
                             } else if ("status".equals(endTag)) {
                                 status = text;
+                            } else if ("update_date".equals(endTag)) {
+                                updateDate = text;
                             } else if ("synonym".equals(endTag) && insideSynonyms) {
                                 if (!text.isEmpty()) {
                                     synonyms.add(text);
@@ -127,9 +138,11 @@ public class HmdbXml {
                                         }
 
                                         for (String secId : secondaryIds) {
-                                            mappingData.getPairs().add(
-                                                new MappingPair(primaryId, "semapv:replace", secId, "replaced by")
-                                            );
+                                            MappingPair pair = new MappingPair(primaryId, primaryName, secId, "");
+                                            if (updateDate != null && !updateDate.isEmpty()) {
+                                                pair.setComment("Record last updated on: " + updateDate);
+                                            }
+                                            mappingData.getPairs().add(pair);
                                         }
 
                                         for (String syn : synonyms) {
@@ -147,7 +160,6 @@ public class HmdbXml {
             }
 
             OutputWriter.writeAll(mappingData, config, outputDir);
-            System.out.println("HMDB processing complete. Output written to: " + outputDir.getAbsolutePath());
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -169,12 +181,13 @@ public class HmdbXml {
         return in;
     }
 
+    /** HMDB IDs as HMDB writes them (HMDB0000001), like BridgeDb; SSSOM adds the HMDB: prefix. */
     private static String formatId(String rawId) {
         if (rawId == null || rawId.trim().isEmpty()) return "";
         String trimmed = rawId.trim();
         if (trimmed.toUpperCase().startsWith("HMDB:")) {
-            return trimmed;
+            trimmed = trimmed.substring("HMDB:".length());
         }
-        return "HMDB:" + trimmed;
+        return trimmed;
     }
 }

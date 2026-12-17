@@ -1,0 +1,4 @@
+# The scripts load their settings with `source datasources/<source>/config`, so variables
+# such as url, provider, license and java_class are assigned in those config files.
+# ShellCheck cannot follow that dynamic path and reports every one as unassigned (SC2154).
+disable=SC2154

@@ -1,0 +1,9 @@
+id	compound_id	name	type	status_id	adapted	language_code	ascii_name
+1	15377	oxidane	IUPAC NAME	1	false	en	oxidane
+2	15377	H<sub>2</sub>O	SYNONYM	3	false	en	H2O
+3	15377	Wasser	SYNONYM	3	false	de	Wasser
+4	15377	aqua old	SYNONYM	7	false	en	aqua old
+5	15377	water	SYNONYM	3	false	en	water
+6	123456	structureless syn	SYNONYM	9	false	en	structureless syn
+7	555	unknown entry	SYNONYM	1	false	en	unknown entry
+8	15377	di<em>hydrogen</em> oxide	SYNONYM	3	false	en	di<em>hydrogen</em> oxide

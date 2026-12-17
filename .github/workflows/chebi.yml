@@ -7,98 +7,131 @@ on:
       - '.github/workflows/chebi.yml'
       - 'java/src/org/sec2pri/**'
       - 'datasources/chebi/config'
+      - 'scripts/download_source_files.sh'
+      - 'scripts/remote_modified_date.sh'
+      - 'scripts/run_mappings.sh'
+      - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
+      - 'scripts/fetch_baseline.sh'
+      - 'scripts/mapping_stats.sh'
+      - 'datasources/zenodo.config'
+      - 'scripts/update_report.sh'
+      - 'scripts/create_or_update_issue.sh'
+      - '.github/ISSUE_TEMPLATE/ISSUE_UPDATE.md'
+      - '.github/ISSUE_TEMPLATE/ISSUE_FAIL.md'
+      - 'scripts/upstream_release.sh'
+      - 'scripts/check_new_release.sh'
+      - 'scripts/latest_artifact_run.sh'
   schedule:
     - cron: '0 0 1,15 * *'
 
 permissions:
   contents: read
+  actions: read  # to download the previous run's artifact (baseline)
   issues: write
 
 jobs:
+  # ChEBI releases about monthly; the release number is read from the chebi.obo header.
+  # A scheduled run stops here when the current release was already built (the release is
+  # kept as the chebi_release artifact), instead of downloading and building it again.
+  # Started by hand, by a push or by a pull request, it always builds.
+  release:
+    name: Check for a new ChEBI release
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the current release with the last build
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check_new_release.sh chebi chebi.yml
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "ChEBI"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
   process_chebi:
     name: Process ChEBI
+    needs: release
+    if: needs.release.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       # ---------------------------------------------------------
       # Checkout
       # ---------------------------------------------------------
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # ---------------------------------------------------------
       # Java setup
       # ---------------------------------------------------------
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '11'
           cache: maven
 
       # ---------------------------------------------------------
-      # Check latest release version
+      # Download the current ChEBI release
+      # (same script as local runs: current flat files, with
+      #  the release number read from the ontology header)
       # ---------------------------------------------------------
-      - name: Detect latest ChEBI release
+      - name: Download current ChEBI release
         shell: bash
         run: |
           set -euo pipefail
           . datasources/chebi/config
+          data_dir="datasources/chebi/data"
 
-          echo "Accessing ChEBI archive index..."
-          wget -q http://ftp.ebi.ac.uk/pub/databases/chebi/archive/ -O chebi_index.html
+          bash scripts/download_source_files.sh chebi
 
-          latest_release=$(tail -n 10 chebi_index.html | grep -oP '(?<=a href="rel)\d+' | tail -n 1 || true)
-          latest_date=$(tail -n 10 chebi_index.html | grep -oP '<td align="right">\K[0-9-]+\s[0-9:]+(?=\s+</td>)' | tail -n 1 | awk '{print $1}' || true)
+          for file in "$data_dir/$sec_ids_file" "$data_dir/$compounds_file" "$data_dir/$names_file" \
+            "$data_dir/release.txt" "$data_dir/release_date.txt"; do
+            if [ ! -s "$file" ]; then
+              echo "ERROR: Downloaded file is missing or empty: $file"
+              exit 1
+            fi
+          done
 
-          REL="${latest_release:-$release}"
-          REL_DATE="${latest_date:-$date}"
-
+          REL=$(<"$data_dir/release.txt")
+          REL_DATE=$(<"$data_dir/release_date.txt")
           echo "Detected Release: $REL (Date: $REL_DATE)"
-          echo "RELEASE_NUMBER=$REL" >> $GITHUB_ENV
-          echo "RELEASE_DATE=$REL_DATE" >> $GITHUB_ENV
-          rm -f chebi_index.html
+          echo "RELEASE_NUMBER=$REL" >> "$GITHUB_ENV"
+          echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
 
-      # ---------------------------------------------------------
-      # Download ChEBI
-      # ---------------------------------------------------------
-      - name: Download ChEBI
+          ls -lh "$data_dir/$sec_ids_file" "$data_dir/$compounds_file" "$data_dir/$names_file"
+
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
+      - name: Fetch previous mappings (baseline)
+        id: baseline
         shell: bash
-        run: |
-          set -euo pipefail
-          . datasources/chebi/config
-
-          REL="${RELEASE_NUMBER:-$release}"
-          echo "Downloading data for ChEBI Release: $REL"
-
-          sdf_url="http://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/SDF/chebi_3_stars.sdf.gz"
-          sec_url="http://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/flat_files/secondary_ids.tsv.gz"
-
-          echo "Downloading SDF: $sdf_url"
-          wget --tries=5 --timeout=60 "$sdf_url" -O "$archive_file"
-          gunzip -f "$archive_file"
-
-          echo "Downloading Secondary IDs: $sec_url"
-          wget --tries=5 --timeout=60 "$sec_url" -O "$sec_ids_archive"
-          gunzip -f "$sec_ids_archive"
-
-          if [ ! -s "$input_file" ] || [ ! -s "$sec_ids_file" ]; then
-            echo "ERROR: Downloaded target files are missing or empty."
-            exit 1
-          fi
-
-          ls -lh "$input_file" "$sec_ids_file"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_baseline.sh chebi chebi.yml chebi_processed_data ChEBI_secID2priID.tsv
 
       # ---------------------------------------------------------
       # Build
       # ---------------------------------------------------------
       - name: Build Java
         shell: bash
-        working-directory: java
         run: |
           set -euo pipefail
-          mvn -B clean package assembly:single
+          mvn -B clean package
           echo "Generated Maven files:"
-          ls -lh target/
+          ls -lh java/target/
 
       # ---------------------------------------------------------
       # Process
@@ -107,34 +140,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          . datasources/chebi/config
-
           output_dir="datasources/chebi/recentData"
-          jar_file="java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar"
-
-          if [ ! -s "$jar_file" ]; then
-            echo "ERROR: Java JAR not found:"
-            echo "$jar_file"
-            exit 1
-          fi
 
           rm -rf "$output_dir"
           mkdir -p "$output_dir"
 
-          REL="${RELEASE_NUMBER:-$release}"
-          REL_DATE="${RELEASE_DATE:-$date}"
-          DYNAMIC_PROVIDER="https://ftp.ebi.ac.uk/pub/databases/chebi/archive/rel${REL}/SDF/"
-
-          echo "Running ChEBI preprocessing for release rel${REL} (${REL_DATE})..."
-          java \
-            -cp "$jar_file" \
-            "$java_class" \
-            "$input_file" \
-            "$sec_ids_file" \
-            "$output_dir" \
-            "$REL" \
-            "$REL_DATE" \
-            "$DYNAMIC_PROVIDER"
+          # Same script as local runs: reads the release number and date from
+          # datasources/chebi/data/release.txt and release_date.txt.
+          bash scripts/run_mappings.sh chebi
 
           echo ""
           echo "Generated files:"
@@ -321,105 +334,114 @@ jobs:
           fi
 
           echo "SSSOM check passed."
+      - name: Set up uv (runs sssom-py)
+        uses: astral-sh/setup-uv@v7
+        with:
+          # The cache key; the default looks for Python requirement files, which this repository has none of.
+          cache-dependency-glob: scripts/*_sssom.sh
+      - name: Validate SSSOM files (sssom-py)
+        shell: bash
+        run: bash scripts/validate_sssom.sh datasources/chebi/recentData/*.sssom.tsv
 
       # ---------------------------------------------------------
-      # RegEx and Diff test vs Zenodo Baseline
+      # RegEx test with the expected prefix (the comparison with the baseline is in the update report)
       # ---------------------------------------------------------
-      - name: RegEx and Diff test
+      - name: RegEx test (BridgeDb pattern with prefix)
         run: |
           set -euo pipefail
           chmod +x datasources/chebi/config
           . datasources/chebi/config
-          old="datasources/chebi/data/$comparison_file"
           new="datasources/chebi/recentData/$comparison_file"
 
           wget -nc -q https://raw.githubusercontent.com/bridgedb/datasources/main/datasources.tsv
           CHEBI_ID=$(awk -F '\t' '$1 == "ChEBI" {print $10}' datasources.tsv)
-
-          awk -F '\t' '{print $1}' "$new" > column1.txt
-          awk -F '\t' '{print $2}' "$new" > column2.txt
-
-          if grep -nqvE "$CHEBI_ID" "column1.txt"; then
-            echo "All lines in primary column match pattern."
-          else
-            echo "Error: At least one line in primary column does not match pattern."
+          if [ -z "$CHEBI_ID" ]; then
+            echo "Error: no ChEBI pattern found in the BridgeDb datasources.tsv."
             exit 1
           fi
+          # The BridgeDb pattern (e.g. ^(CHEBI:)?\d+$) is a Java regex: \d needs grep -P.
+          CLEAN_CHEBI_ID=$(echo "$CHEBI_ID" | sed 's/^\^//; s/\$$//')
+          pattern="^(?:${CLEAN_CHEBI_ID}|WITHDRAWN)$"
 
-          if [ -f "$old" ] && [ -s "$old" ]; then
-            cat "$old" | sort | tr -d "\r" > ids_old.txt
-            cat "$new" | sort | tr -d "\r" > ids_new.txt
-            diff -u ids_old.txt ids_new.txt > diff.txt || true
+          # Without the header line, which would never match.
+          tail -n +2 "$new" | cut -f1 | tr -d '\r' > column1.txt
+          tail -n +2 "$new" | cut -f2 | tr -d '\r' > column2.txt
 
-            added=$(grep '^+CHEBI' diff.txt | sed 's/^+//g') || true
-            removed=$(grep '^-CHEBI' diff.txt | sed 's/^-//g') || true
-
-            count_removed=$(echo "$removed" | grep -c '.' || true)
-            count_added=$(echo "$added" | grep -c '.' || true)
-            total_changed=$((count_added + count_removed))
-
-            total_old=$(wc -l < ids_old.txt | tr -d ' ')
-            if [ "$total_old" -gt 0 ]; then
-              percentage=$(awk -v changed="$total_changed" -v total="$total_old" 'BEGIN { printf "%.2f", (changed / total) * 100 }')
-            else
-              percentage="0.00"
-            fi
-
-            echo "Added id pairs: $count_added"
-            echo "Removed id pairs: $count_removed"
-            echo "Total changed: $total_changed ($percentage%)"
-
-            echo "ADDED=$count_added" >> $GITHUB_ENV
-            echo "REMOVED=$count_removed" >> $GITHUB_ENV
-            echo "COUNT=$total_changed" >> $GITHUB_ENV
-            echo "PERCENTAGE=$percentage" >> $GITHUB_ENV
+          if grep -q -v -P "$pattern" column1.txt; then
+            echo "Error: At least one line in primary column does not match pattern ($pattern):"
+            grep -n -v -P "$pattern" column1.txt | head -n 20
+            exit 1
           else
-            echo "ADDED=0" >> $GITHUB_ENV
-            echo "REMOVED=0" >> $GITHUB_ENV
-            echo "COUNT=0" >> $GITHUB_ENV
-            echo "PERCENTAGE=0.00" >> $GITHUB_ENV
+            echo "All lines in primary column match pattern ($pattern)."
           fi
+
+      # Descriptive statistics as in the manuscript table: kept in the artifact and shown in
+      # the run summary.
+      - name: Mapping statistics
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/mapping_stats.sh | tee datasources/chebi/recentData/mapping_stats.txt
+          { echo '```'; cat datasources/chebi/recentData/mapping_stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # ---------------------------------------------------------
       # Upload Artifacts
       # ---------------------------------------------------------
       - name: Upload processed data artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: chebi_processed_data
           path: datasources/chebi/recentData/*
 
-# ---------------------------------------------------------
-      # Issue Management
-      # ---------------------------------------------------------
-      - name: Create or update issue on success
+      # Uploaded after every check passed, so it records only a release whose build passed.
+      - name: Upload the built release number
         if: success()
-        id: create_issue
-        uses: JasonEtco/create-an-issue@v2
+        uses: actions/upload-artifact@v6
+        with: {name: chebi_release, path: datasources/chebi/data/release.txt, if-no-files-found: error}
+
+      # ---------------------------------------------------------
+      # Issues (not for pull requests: their checks show the result)
+      # ---------------------------------------------------------
+      # The update report: release, ID mappings added and removed since the baseline, and the
+      # mapping statistics. One open issue per source, updated by every successful build.
+      - name: Create or update the update report issue
+        if: success() && github.event_name != 'pull_request'
+        id: report
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE: "ChEBI"  # Set to "HMDB", "UniProt", "HGNC", etc. in other workflows
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "ChEBI"
+          BASELINE: ${{ steps.baseline.outputs.baseline }}
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          ADDED: ${{ env.ADDED }}
-          REMOVED: ${{ env.REMOVED }}
-          COUNT: ${{ env.COUNT }}
-          PERCENTAGE: ${{ env.PERCENTAGE }}
-        with:
-          filename: .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
-          update_existing: true
+        run: |
+          set -euo pipefail
+          changed=$(bash scripts/update_report.sh chebi report.md)
+          echo "ID mappings added or removed since the baseline: $changed"
+          REPORT=$(<report.md) bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
 
-      - name: Bump issue with comment
-        if: success() && env.COUNT != 0
-        uses: peter-evans/create-or-update-comment@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          issue-number: ${{ steps.create_issue.outputs.number }}
-          body: |
-            📊 **${{ env.SOURCE }} Update Statistics (vs Zenodo baseline):**
-            - **Added pairs:** ${{ env.ADDED }}
-            - **Removed pairs:** ${{ env.REMOVED }}
-            - **Total modified pairs:** ${{ env.COUNT }}
-            - **Percentage change:** ${{ env.PERCENTAGE }}%
+      # A comment for every build with changed mappings, so the issue keeps their history.
+      - name: Comment on the issue when mappings changed
+        if: >-
+          success() && steps.report.outputs.changed != '' &&
+          steps.report.outputs.changed != 'unknown' && steps.report.outputs.changed != '0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.report.outputs.number }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          { echo "📊 **ChEBI: mappings changed** ([workflow run]($RUN_URL))"; echo; cat report.md; } > comment.md
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
 
-            📦 **Workflow Artifacts & Log Output:** [View Run ${{ github.run_id }} Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "ChEBI"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

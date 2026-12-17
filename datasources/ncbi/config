@@ -1,7 +1,9 @@
 source=NCBI
-release=SET_RELEASE
-date=SET_DATE
+release=current
 provider=https://ftp.ncbi.nih.gov/gene/DATA/
+# Terms of use of the source data (SSSOM license field). NCBI names no formal license: it places no
+# restrictions on use or distribution, but submitters may claim rights in parts of the data.
+license=https://www.ncbi.nlm.nih.gov/home/about/policies/
 gene_history_url=https://ftp.ncbi.nih.gov/gene/DATA/gene_history.gz
 gene_info_url=https://ftp.ncbi.nih.gov/gene/DATA/gene_info.gz
 gene_history_file=gene_history.gz

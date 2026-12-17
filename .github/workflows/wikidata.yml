@@ -1,0 +1,192 @@
+name: Check and test Wikidata updates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/wikidata.yml'
+      - 'datasources/wikidata/config'
+      - 'datasources/wikidata/queries/**'
+      - 'java/src/org/sec2pri/**'
+      - 'scripts/download_source_files.sh'
+      - 'scripts/run_mappings.sh'
+      - 'scripts/validate_outputs.sh'
+      - 'scripts/compare_mapping.sh'
+      - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
+      - 'scripts/check_id_patterns.sh'
+      - 'scripts/fetch_baseline.sh'
+      - 'scripts/mapping_stats.sh'
+      - 'datasources/zenodo.config'
+      - 'scripts/update_report.sh'
+      - 'scripts/create_or_update_issue.sh'
+      - '.github/ISSUE_TEMPLATE/ISSUE_UPDATE.md'
+      - '.github/ISSUE_TEMPLATE/ISSUE_FAIL.md'
+  schedule:
+    - cron: '0 0 1,15 * *'  # 1st and 15th of each month
+
+permissions:
+  contents: read
+  actions: read  # to download the previous run's artifact (baseline)
+  issues: write
+
+jobs:
+  process_wikidata:
+    name: Process Wikidata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '11', cache: maven}
+
+      # Same script as local runs: runs the SPARQL queries in datasources/wikidata/queries
+      # on QLever, rejects error responses, and saves the query date as release date, the
+      # QLever index description and the date of the Wikidata dump it was built from.
+      - name: Query Wikidata
+        shell: bash
+        run: |
+          set -euo pipefail
+          data_dir="datasources/wikidata/data"
+
+          bash scripts/download_source_files.sh wikidata
+
+          REL_DATE=$(<"$data_dir/release_date.txt")
+          DUMP_DATE=unknown
+          INDEX=unknown
+          [ -s "$data_dir/dump_date.txt" ] && DUMP_DATE=$(<"$data_dir/dump_date.txt")
+          [ -s "$data_dir/index.txt" ] && INDEX=$(<"$data_dir/index.txt")
+          echo "Query date: $REL_DATE"
+          echo "Wikidata dump date: $DUMP_DATE"
+          echo "QLever index: $INDEX"
+          echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
+          {
+            echo "### Wikidata source"
+            echo "| | |"
+            echo "| :--- | :--- |"
+            echo "| **Query date** | $REL_DATE |"
+            echo "| **Wikidata dump** (QLever index built from) | $DUMP_DATE |"
+            echo "| **QLever index** | $INDEX |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
+      - name: Fetch previous mappings (baseline)
+        id: baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          . datasources/wikidata/config
+          files=()
+          for subset_query in $subsets; do files+=("Wikidata_${subset_query%%:*}_secID2priID.tsv"); done
+          bash scripts/fetch_baseline.sh wikidata wikidata.yml wikidata_processed "${files[@]}"
+
+      - name: Build
+        run: mvn -B clean package
+
+      - name: Process
+        shell: bash
+        run: |
+          set -euo pipefail
+          . datasources/wikidata/config
+          out="datasources/wikidata/recentData"
+
+          rm -rf "$out"
+          mkdir -p "$out"
+
+          # Same script as local runs: converts each subset with the query date,
+          # provider, system code and license from datasources/wikidata/config.
+          bash scripts/run_mappings.sh wikidata
+
+          echo "Generated outputs:"
+          find "$out" -maxdepth 1 -type f -printf '%f\n' | sort
+
+          for subset_query in $subsets; do
+            subset=${subset_query%%:*}
+            name="Wikidata_${subset}"
+
+            echo "Validating $name outputs..."
+            bash scripts/validate_outputs.sh "$name" "$out"
+
+            echo "Comparing $name mappings..."
+            bash scripts/compare_mapping.sh \
+              "datasources/wikidata/data/${name}_secID2priID.tsv" \
+              "$out/${name}_secID2priID.tsv"
+          done
+
+      # Every primary (or WITHDRAWN) and secondary ID must match the source's ID pattern
+      # in the BridgeDb data source registry (datasources.tsv).
+      - name: Check ID patterns (BridgeDb)
+        shell: bash
+        run: bash scripts/check_id_patterns.sh Wikidata datasources/wikidata/recentData/Wikidata_*_secID2priID.tsv
+      - name: Set up uv (runs sssom-py)
+        uses: astral-sh/setup-uv@v7
+        with:
+          # The cache key; the default looks for Python requirement files, which this repository has none of.
+          cache-dependency-glob: scripts/*_sssom.sh
+      - name: Validate SSSOM files (sssom-py)
+        shell: bash
+        run: bash scripts/validate_sssom.sh datasources/wikidata/recentData/*.sssom.tsv
+      # Descriptive statistics as in the manuscript table: kept in the artifact and shown in
+      # the run summary.
+      - name: Mapping statistics
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/mapping_stats.sh | tee datasources/wikidata/recentData/mapping_stats.txt
+          { echo '```'; cat datasources/wikidata/recentData/mapping_stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload processed data artifacts
+        if: always()  # also when a check fails, to inspect the output
+        uses: actions/upload-artifact@v6
+        with:
+          name: wikidata_processed
+          path: datasources/wikidata/recentData/
+          if-no-files-found: warn
+
+      # ---------------------------------------------------------
+      # Issues (not for pull requests: their checks show the result)
+      # ---------------------------------------------------------
+      # The update report: release, ID mappings added and removed since the baseline, and the
+      # mapping statistics. One open issue per source, updated by every successful build.
+      - name: Create or update the update report issue
+        if: success() && github.event_name != 'pull_request'
+        id: report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "Wikidata"
+          BASELINE: ${{ steps.baseline.outputs.baseline }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          changed=$(bash scripts/update_report.sh wikidata report.md)
+          echo "ID mappings added or removed since the baseline: $changed"
+          REPORT=$(<report.md) bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
+
+      # A comment for every build with changed mappings, so the issue keeps their history.
+      - name: Comment on the issue when mappings changed
+        if: >-
+          success() && steps.report.outputs.changed != '' &&
+          steps.report.outputs.changed != 'unknown' && steps.report.outputs.changed != '0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.report.outputs.number }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          { echo "📊 **Wikidata: mappings changed** ([workflow run]($RUN_URL))"; echo; cat report.md; } > comment.md
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "Wikidata"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

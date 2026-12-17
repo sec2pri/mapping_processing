@@ -1,6 +1,7 @@
 package org.sec2pri;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,6 +71,24 @@ public class MappingData {
     }
 
     /**
+     * Removes repeated secondary-primary pairs and repeated withdrawn IDs, keeping the first
+     * occurrence. Upstream files sometimes list the same entry twice (e.g. A6NEA5 in UniProt's
+     * delac_sp.txt). Runs before cardinalities are computed, so a repeated pair is not counted
+     * as a merge, and every output file and count is written from the same deduplicated data.
+     *
+     * @return {removed pairs, removed withdrawn IDs}
+     */
+    public int[] removeDuplicates() {
+        Set<String> seen = new HashSet<>();
+        int pairsBefore = pairs.size();
+        pairs.removeIf(p -> !seen.add(p.getPrimaryId() + "\t" + p.getSecondaryId()));
+        seen.clear();
+        int withdrawnBefore = withdrawnEntries.size();
+        withdrawnEntries.removeIf(w -> !seen.add(w.getSecondaryId()));
+        return new int[] {pairsBefore - pairs.size(), withdrawnBefore - withdrawnEntries.size()};
+    }
+
+    /**
      * Evaluates relationship counts across all mapped pairs to assign:
      * - n:1 (Multiple secondary IDs merged into one primary ID)
      * - 1:n (Single secondary ID split into multiple primary IDs)
@@ -101,19 +120,23 @@ public class MappingData {
                 pair.setPredicateId("oboInOwl:consider");
                 pair.setPredicateLabel("");
                 pair.setCardinality("1:n");
-                pair.setComment("ID (subject) is split into mutiple.");
+                pair.setComment(appendComment(pair.getComment(), "ID (subject) is split into multiple."));
             } else if (sourceSecs != null && sourceSecs.size() > 1) {
                 pair.setPredicateId("IAO:0100001");
                 pair.setPredicateLabel("term replaced by");
                 pair.setCardinality("n:1");
-                pair.setComment("This ID (subject) and other ID(s) are merged into one ID.");
+                pair.setComment(appendComment(pair.getComment(), "This ID (subject) and other ID(s) are merged into one ID."));
             } else {
                 pair.setPredicateId("IAO:0100001");
                 pair.setPredicateLabel("term replaced by");
                 pair.setCardinality("1:1");
-                pair.setComment("");
             }
         }
+    }
+
+    private static String appendComment(String existingComment, String additionalComment) {
+        if (existingComment == null || existingComment.isEmpty()) return additionalComment;
+        return existingComment + " " + additionalComment;
     }
 
     public Map<String, Entity> getEntities() { return entities; }

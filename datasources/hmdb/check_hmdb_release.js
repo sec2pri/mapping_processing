@@ -5,7 +5,8 @@ puppeteer.use(StealthPlugin());
 const fs = require('fs');
 
 (async () => {
-    const baselineDate = "2021-11-02";
+    // The date of the release in this repository (date in datasources/hmdb/config).
+    const baselineDate = process.env.HMDB_BASELINE_DATE || "2021-11-17";
     let detectedDate = baselineDate;
     let newReleaseFound = false;
 
@@ -31,7 +32,7 @@ const fs = require('fs');
             console.log(`Latest date found on website: ${detectedDate}`);
         }
     } catch (err) {
-        console.log(`Unable to reach live website due to WAF (${err.message}). Defaulting to baseline date.`);
+        console.log(`::warning::Could not read the HMDB download site (${err.message}); no new release can be reported.`);
     } finally {
         if (browser) await browser.close();
     }

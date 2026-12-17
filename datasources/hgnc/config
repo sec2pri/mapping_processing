@@ -2,6 +2,8 @@ source=HGNC
 release=SET_RELEASE
 date=SET_DATE
 provider=https://www.genenames.org/download/archive/quarterly/tsv/
+# License of the source data, inherited by the mapping set (SSSOM license field). CC0 per https://www.genenames.org/about/license/
+license=https://creativecommons.org/publicdomain/zero/1.0/
 withdrawn_url=SET_WITHDRAWN_TSV_URL
 complete_url=SET_COMPLETE_SET_TSV_URL
 withdrawn_file=withdrawn.tsv

@@ -1,45 +1,112 @@
-name: Build UniProt mappings
-on: {workflow_dispatch: {}}
-permissions: {contents: read}
+name: Check and test UniProt updates
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/uniprot.yml'
+      - 'datasources/uniprot/config'
+      - 'java/src/org/sec2pri/**'
+      - 'scripts/download_source_files.sh'
+      - 'scripts/remote_modified_date.sh'
+      - 'scripts/run_mappings.sh'
+      - 'scripts/validate_outputs.sh'
+      - 'scripts/compare_mapping.sh'
+      - 'scripts/check_id_patterns.sh'
+      - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
+      - 'scripts/fetch_baseline.sh'
+      - 'scripts/mapping_stats.sh'
+      - 'datasources/zenodo.config'
+      - 'scripts/update_report.sh'
+      - 'scripts/create_or_update_issue.sh'
+      - '.github/ISSUE_TEMPLATE/ISSUE_UPDATE.md'
+      - '.github/ISSUE_TEMPLATE/ISSUE_FAIL.md'
+      - 'scripts/upstream_release.sh'
+      - 'scripts/check_new_release.sh'
+      - 'scripts/latest_artifact_run.sh'
+  schedule:
+    - cron: '0 0 1,15 * *'  # 1st and 15th of each month, like the other sources
+permissions: {contents: read, actions: read, issues: write}
 jobs:
+  # UniProt releases about every 8 weeks. A scheduled run stops here when the current release
+  # was already built (the release number is kept as the uniprot_release artifact), instead
+  # of downloading and building it again. Started manually, it always builds.
+  release:
+    name: Check for a new UniProt release
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the current release with the last build
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check_new_release.sh uniprot uniprot.yml
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "UniProt"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
   build:
+    name: Build UniProt mappings
+    needs: release
+    if: needs.release.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '11', cache: maven}
-      - name: Download
+      # Same script as local runs: downloads the current release, reads the release
+      # number and date from reldate.txt and checks the FASTA against the published MD5.
+      - name: Download current UniProt release
         shell: bash
         run: |
-          set -euo pipefail; . datasources/uniprot/config
-          wget --tries=5 "$fasta_url" -O "$fasta_file"
-          wget --tries=5 "$deleted_url" -O "$deleted_file"
-          wget --tries=5 "$secondary_url" -O "$secondary_file"
+          set -euo pipefail
+          . datasources/uniprot/config
+          data_dir="datasources/uniprot/data"
+
+          bash scripts/download_source_files.sh uniprot
+
+          REL=$(<"$data_dir/release.txt")
+          REL_DATE=$(<"$data_dir/release_date.txt")
+          echo "Detected Release: $REL (Date: $REL_DATE)"
+          echo "RELEASE_NUMBER=$REL" >> "$GITHUB_ENV"
+          echo "RELEASE_DATE=$REL_DATE" >> "$GITHUB_ENV"
+      # The previous mappings to compare with: the Zenodo release in datasources/zenodo.config,
+      # otherwise the artifact of the latest successful earlier run of this workflow.
+      - name: Fetch previous mappings (baseline)
+        id: baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_baseline.sh uniprot uniprot.yml uniprot_processed UniProt_secID2priID.tsv
+
       - name: Build
-        working-directory: java
-        run: mvn -B clean package assembly:single
+        run: mvn -B clean package
       - name: Process
         shell: bash
         run: |
           set -euo pipefail
 
-          . datasources/chebi/config
+          . datasources/uniprot/config
 
-          out="datasources/chebi/recentData"
+          out="datasources/uniprot/recentData"
 
           rm -rf "$out"
           mkdir -p "$out"
 
-          echo "Running ChEBI preprocessing..."
-
-          java \
-            -cp java/target/mapping-preprocessing-1.0.0-jar-with-dependencies.jar \
-            "$java_class" \
-            "$input_file" \
-            "$out" \
-            "$release" \
-            "$date" \
-            "$provider"
+          # Same script as local runs: passes the release number, date, provider,
+          # system code and license from datasources/uniprot.
+          bash scripts/run_mappings.sh uniprot
 
           echo "Generated outputs:"
           find "$out" -maxdepth 1 -type f -printf '%f\n' | sort
@@ -53,7 +120,81 @@ jobs:
           echo "Comparing mappings..."
 
           bash scripts/compare_mapping.sh \
-            "datasources/chebi/data/$comparison_file" \
+            "datasources/uniprot/data/$comparison_file" \
             "$out/$comparison_file"
-      - uses: actions/upload-artifact@v4
-        with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: error}
+      # Every primary (or WITHDRAWN) and secondary ID must match the source's ID pattern
+      # in the BridgeDb data source registry (datasources.tsv).
+      - name: Check ID patterns (BridgeDb)
+        shell: bash
+        run: bash scripts/check_id_patterns.sh UniProtKB datasources/uniprot/recentData/UniProt_secID2priID.tsv
+      - name: Set up uv (runs sssom-py)
+        uses: astral-sh/setup-uv@v7
+        with:
+          # The cache key; the default looks for Python requirement files, which this repository has none of.
+          cache-dependency-glob: scripts/*_sssom.sh
+      - name: Validate SSSOM files (sssom-py)
+        shell: bash
+        run: bash scripts/validate_sssom.sh datasources/uniprot/recentData/*.sssom.tsv
+      # Descriptive statistics as in the manuscript table: kept in the artifact and shown in
+      # the run summary.
+      - name: Mapping statistics
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/mapping_stats.sh | tee datasources/uniprot/recentData/mapping_stats.txt
+          { echo '```'; cat datasources/uniprot/recentData/mapping_stats.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload processed data artifacts
+        if: always()  # also when a check fails, to inspect the output
+        uses: actions/upload-artifact@v6
+        with: {name: uniprot_processed, path: 'datasources/uniprot/recentData/', if-no-files-found: warn}
+      # Uploaded last, so it records only a release whose build passed every check.
+      - name: Upload the built release number
+        uses: actions/upload-artifact@v6
+        with: {name: uniprot_release, path: datasources/uniprot/data/release.txt, if-no-files-found: error}
+
+      # ---------------------------------------------------------
+      # Issues (not for pull requests: their checks show the result)
+      # ---------------------------------------------------------
+      # The update report: release, ID mappings added and removed since the baseline, and the
+      # mapping statistics. One open issue per source, updated by every successful build.
+      - name: Create or update the update report issue
+        if: success() && github.event_name != 'pull_request'
+        id: report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "UniProt"
+          BASELINE: ${{ steps.baseline.outputs.baseline }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          changed=$(bash scripts/update_report.sh uniprot report.md)
+          echo "ID mappings added or removed since the baseline: $changed"
+          REPORT=$(<report.md) bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_UPDATE.md
+
+      # A comment for every build with changed mappings, so the issue keeps their history.
+      - name: Comment on the issue when mappings changed
+        if: >-
+          success() && steps.report.outputs.changed != '' &&
+          steps.report.outputs.changed != 'unknown' && steps.report.outputs.changed != '0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.report.outputs.number }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          { echo "📊 **UniProt: mappings changed** ([workflow run]($RUN_URL))"; echo; cat report.md; } > comment.md
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+      - name: Create or update the failure issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: bash scripts/create_or_update_issue.sh .github/ISSUE_TEMPLATE/ISSUE_FAIL.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "UniProt"
+          JOB_NAME: ${{ github.job }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

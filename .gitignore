@@ -8,3 +8,10 @@ mapping_old.txt
 mapping_new.txt
 added.txt
 removed.txt
+/datasources/*/data
+/datasources/*/recentData
+java/test/classes/
+java/test/output/
+
+# Personal editor settings
+.vscode/
