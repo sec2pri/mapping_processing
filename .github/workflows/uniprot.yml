@@ -1,6 +1,29 @@
 name: Check and test UniProt updates
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/uniprot.yml'
+      - 'datasources/uniprot/config'
+      - 'java/src/org/sec2pri/**'
+      - 'scripts/download_source_files.sh'
+      - 'scripts/remote_modified_date.sh'
+      - 'scripts/run_mappings.sh'
+      - 'scripts/validate_outputs.sh'
+      - 'scripts/compare_mapping.sh'
+      - 'scripts/check_id_patterns.sh'
+      - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
+      - 'scripts/fetch_baseline.sh'
+      - 'scripts/mapping_stats.sh'
+      - 'datasources/zenodo.config'
+      - 'scripts/update_report.sh'
+      - 'scripts/create_or_update_issue.sh'
+      - '.github/ISSUE_TEMPLATE/ISSUE_UPDATE.md'
+      - '.github/ISSUE_TEMPLATE/ISSUE_FAIL.md'
+      - 'scripts/upstream_release.sh'
+      - 'scripts/check_new_release.sh'
+      - 'scripts/latest_artifact_run.sh'
   schedule:
     - cron: '0 0 1,15 * *'  # 1st and 15th of each month, like the other sources
 permissions: {contents: read, actions: read, issues: write}
