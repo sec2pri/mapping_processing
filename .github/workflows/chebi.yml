@@ -11,6 +11,7 @@ on:
       - 'scripts/remote_modified_date.sh'
       - 'scripts/run_mappings.sh'
       - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
       - 'scripts/fetch_baseline.sh'
       - 'scripts/mapping_stats.sh'
       - 'datasources/zenodo.config'

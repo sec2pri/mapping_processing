@@ -135,4 +135,24 @@ for sssom in "$output"/*/*.sssom.tsv; do
   # The version comes from the JAR manifest, so it is only there when testing the JAR.
   if [ $# -ge 1 ]; then grep -q "^# mapping_tool_version: '" "$sssom" || fail "mapping_tool_version missing in $sssom"; fi
 done
+# Splitting for sssom-py (validate_sssom.sh, convert_sssom.sh), with parts of 2 mappings instead
+# of 100,000: every part has the full header, at most 2 mappings, and together the parts hold
+# every mapping in order. A file within the limit is used as it is.
+header() { awk '/^#/ && !seen { print; next } !seen { print; seen = 1 }' "$1"; }
+body() { awk '/^#/ && !seen { next } !seen { seen = 1; next } { print }' "$1"; }
+for sssom in "$output"/*/*.sssom.tsv; do
+  split_dir="$output/split/$(basename "$sssom" .sssom.tsv)"
+  rows=$(body "$sssom" | wc -l)
+  [ "$(bash "$root/scripts/split_sssom.sh" "$sssom" "$split_dir" "$rows")" = "$sssom" ] \
+    || fail "split_sssom.sh split $sssom, which is within the limit"
+  [ "$rows" -gt 2 ] || continue
+  mapfile -t parts < <(bash "$root/scripts/split_sssom.sh" "$sssom" "$split_dir" 2 2>/dev/null)
+  [ "${#parts[@]}" -eq $(( (rows + 1) / 2 )) ] || fail "split_sssom.sh: wrong number of parts for $sssom"
+  for part in "${parts[@]}"; do
+    [ "$(header "$part")" = "$(header "$sssom")" ] || fail "split_sssom.sh: header differs in $part"
+    [ "$(body "$part" | wc -l)" -le 2 ] || fail "split_sssom.sh: more than 2 mappings in $part"
+  done
+  [ "$(for part in "${parts[@]}"; do body "$part"; done)" = "$(body "$sssom")" ] \
+    || fail "split_sssom.sh: the parts of $sssom do not hold all its mappings"
+done
 echo 'All smoke tests passed.'

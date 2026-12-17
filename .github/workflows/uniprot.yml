@@ -1,4 +1,4 @@
-name: Build UniProt mappings
+name: Check and test UniProt updates
 on:
   workflow_dispatch:
   schedule:

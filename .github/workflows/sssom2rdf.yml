@@ -17,8 +17,8 @@ on:
       - Check and test ChEBI updates
       - Check and test HGNC updates
       - Check and test HMDB updates
-      - Build NCBI mappings
-      - Build UniProt mappings
+      - Check and test NCBI updates
+      - Check and test UniProt updates
       - Check and test Wikidata updates
     types: [completed]
   workflow_dispatch:
@@ -38,6 +38,7 @@ on:
       - 'scripts/convert_sssom.sh'
       - 'scripts/sssom_rdf_check.py'
       - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
       - 'scripts/latest_artifact_run.sh'
 
 permissions:
@@ -73,6 +74,8 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_PATH: ${{ github.event.workflow_run.path }}
           SOURCE: ${{ inputs.source }}
+          # The branch of this run (a pull request: its head branch), whose builds are preferred.
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
           # source, workflow file and artifact name of each database build
@@ -86,6 +89,7 @@ jobs:
           items=()
           while read -r source workflow artifact; do
             run_id=""
+            run_branch=""
             if [ "$EVENT" = workflow_run ]; then
               # Only the build that triggered this run, if it built anything: a run that
               # stopped early (UniProt without a new release) has no artifact.
@@ -99,15 +103,16 @@ jobs:
               run_id="$RUN_ID"
             else
               # Manual or pull request: the latest successful build of each (selected) source
-              # that still has its artifact.
+              # that still has its artifact, preferably from this branch, else the default branch.
               if [ -n "${SOURCE:-}" ] && [ "$SOURCE" != all ] && [ "$SOURCE" != "$source" ]; then continue; fi
-              read -r run_id _ < <(GITHUB_REPOSITORY="$REPO" bash scripts/latest_artifact_run.sh "$workflow" "$artifact") || true
+              read -r run_id run_branch < <(GITHUB_REPOSITORY="$REPO" PREFERRED_BRANCH="$BRANCH" \
+                bash scripts/latest_artifact_run.sh "$workflow" "$artifact") || true
               if [ -z "${run_id:-}" ]; then
                 echo "::warning::No successful run of $workflow with the artifact $artifact found; $source is skipped."
                 continue
               fi
             fi
-            echo "$source: run $run_id, artifact $artifact"
+            echo "$source: run $run_id${run_branch:+ on $run_branch}, artifact $artifact"
             items+=("$(jq -nc --arg s "$source" --arg a "$artifact" --arg r "$run_id" '{source: $s, artifact: $a, run_id: $r}')")
           done <<< "$builds"
 
@@ -154,7 +159,7 @@ jobs:
               echo "$(basename "$file") $(grep -v '^# *publication_date:' "$file" | sha256sum | cut -d' ' -f1)"
             done
             echo "sssom-py $SSSOM_PY_VERSION"
-            sha256sum scripts/convert_sssom.sh scripts/sssom_rdf_check.py
+            sha256sum scripts/convert_sssom.sh scripts/split_sssom.sh scripts/sssom_rdf_check.py
           } > checksum/sha256.txt
           cat checksum/sha256.txt
 

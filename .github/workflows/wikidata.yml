@@ -13,6 +13,7 @@ on:
       - 'scripts/validate_outputs.sh'
       - 'scripts/compare_mapping.sh'
       - 'scripts/validate_sssom.sh'
+      - 'scripts/split_sssom.sh'
       - 'scripts/check_id_patterns.sh'
       - 'scripts/fetch_baseline.sh'
       - 'scripts/mapping_stats.sh'

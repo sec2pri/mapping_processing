@@ -1,4 +1,4 @@
-name: Build NCBI mappings
+name: Check and test NCBI updates
 on:
   workflow_dispatch:
   schedule:

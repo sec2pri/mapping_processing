@@ -38,7 +38,7 @@ flowchart TD
         E1["Files (incl. SSSOM), TSV headers, counts<br/>and primary ID consistency (all sources)"]
         E2["ID patterns from BridgeDb datasources.tsv<br/>(all sources)"]
         E3["Prefixed ID patterns<br/>(ChEBI, HGNC, HMDB)"]
-        E4["SSSOM schema validation<br/>(sssom-py 0.4.17)"]
+        E4["SSSOM schema validation<br/>(sssom-py 0.4.17;<br/>over 100,000 mappings: in parts)"]
         E8["Baseline (fetch_baseline.sh): Zenodo release<br/>(datasources/zenodo.config) or previous successful build"]
         E5["Added and removed mappings<br/>vs the baseline"]
         E6["Build artifacts<br/>(all sources, also when a check fails)"]
@@ -48,7 +48,7 @@ flowchart TD
 
     subgraph Conversion["6. SSSOM conversion (sssom2rdf.yml)"]
         F1{"Mapping set changed<br/>since last conversion? (checksum)"}
-        F2["sssom-py convert:<br/>RDF (Turtle), OWL (RDF/XML), JSON"]
+        F2["sssom-py validate, then convert:<br/>RDF (Turtle), OWL (RDF/XML), JSON<br/>(over 100,000 mappings: in parts)"]
         F3["Parse check, gzip,<br/>[SOURCE]_sssom_converted artifact"]
         F4["Skip"]
     end

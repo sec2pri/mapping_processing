@@ -5,6 +5,12 @@
 #   <name>.sssom.json   SSSOM JSON
 # and checks that every output parses. Used by the "Convert SSSOM" workflow and locally.
 #
+# sssom-py holds a whole mapping set in memory, so a mapping set with more than SSSOM_PART_SIZE
+# mappings (default 100000; NCBI and UniProt) is converted in parts, split by split_sssom.sh:
+# <name>_part01.sssom.ttl, <name>_part02.sssom.ttl, ... Every part has the full metadata
+# header, including the same mapping_set_id, so together the parts form the one mapping set
+# (the Turtle parts can simply be loaded into one graph).
+#
 # Usage: bash scripts/convert_sssom.sh <outputDir> <file.sssom.tsv> [<file.sssom.tsv> ...]
 #   e.g. bash scripts/convert_sssom.sh converted datasources/*/recentData/*.sssom.tsv
 #
@@ -29,10 +35,10 @@ python_sssom() { uvx --from "sssom==$version" python "$@"; }
 
 output_dir="$1"; shift
 mkdir -p "$output_dir"
-for file in "$@"; do
-  [ -s "$file" ] || { echo "ERROR: missing or empty: $file" >&2; exit 1; }
-  name=$(basename "$file" .sssom.tsv)
-  base="$output_dir/$name.sssom"
+
+# convert_one <file.sssom.tsv> <name>: writes <output_dir>/<name>.sssom.{ttl,owl,json}.
+convert_one() {
+  local file="$1" base="$output_dir/$2.sssom"
   echo "Converting $file"
   sssom convert "$file" --output-format ttl --output "$base.ttl"
   sssom convert "$file" --output-format owl --output "$base.owl.ttl"
@@ -40,4 +46,16 @@ for file in "$@"; do
   rm -f "$base.owl.ttl"
   sssom convert "$file" --output-format json --output "$base.json"
   python_sssom "$script_dir/sssom_rdf_check.py" check "$base"
+}
+
+part_dir=$(mktemp -d)
+trap 'rm -rf "$part_dir"' EXIT
+
+for file in "$@"; do
+  list=$(bash "$script_dir/split_sssom.sh" "$file" "$part_dir")
+  mapfile -t parts <<< "$list"
+  for part in "${parts[@]}"; do
+    convert_one "$part" "$(basename "$part" .sssom.tsv)"
+  done
+  rm -f "${part_dir:?}"/*
 done
