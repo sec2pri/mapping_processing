@@ -7,11 +7,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sec2pri/mapping_preprocessing/actions"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/hmdb.yml?branch=main&label=HMDB%20Pipeline" alt="HMDB Workflow Status"></a>
-  <a href="https://github.com/sec2pri/mapping_preprocessing/actions"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/chebi.yml?branch=main&label=ChEBI%20Pipeline" alt="ChEBI Workflow Status"></a>
-  <a href="https://github.com/sec2pri/mapping_preprocessing/actions"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/hgnc.yml?branch=main&label=HGNC%20Pipeline" alt="HGNC Workflow Status"></a>
-  <a href="https://img.shields.io/badge/Java-11%2B-blue"><img src="https://img.shields.io/badge/Java-11%2B-blue" alt="Java 11+"></a>
-  <a href="https://img.shields.io/badge/Formats-TSV%20%7C%20SSSOM%20%7C%20BridgeDb-green"><img src="https://img.shields.io/badge/Formats-TSV%20%7C%20SSSOM%20%7C%20BridgeDb-green" alt="Formats"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/chebi.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/chebi.yml?branch=main&label=ChEBI" alt="ChEBI pipeline status"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/hmdb.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/hmdb.yml?branch=main&label=HMDB" alt="HMDB pipeline status"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/hgnc.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/hgnc.yml?branch=main&label=HGNC" alt="HGNC pipeline status"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/ncbi.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/ncbi.yml?branch=main&label=NCBI" alt="NCBI pipeline status"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/uniprot.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/uniprot.yml?branch=main&label=UniProt" alt="UniProt pipeline status"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/wikidata.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/wikidata.yml?branch=main&label=Wikidata" alt="Wikidata pipeline status"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/build.yml?branch=main&label=Build%20and%20code%20quality" alt="Build and code quality status"></a>
+  <a href="https://github.com/sec2pri/mapping_preprocessing/actions/workflows/sssom2rdf.yml"><img src="https://img.shields.io/github/actions/workflow/status/sec2pri/mapping_preprocessing/sssom2rdf.yml?branch=main&label=SSSOM%20conversion" alt="SSSOM conversion status"></a>
+  <a href="java/pom.xml"><img src="https://img.shields.io/badge/Java-11%2B-blue" alt="Java 11+"></a>
+  <a href="#-output-standard-specifications"><img src="https://img.shields.io/badge/Formats-TSV%20%7C%20SSSOM%20%7C%20BridgeDb-green" alt="Formats"></a>
   <a href="https://github.com/sec2pri/mapping_preprocessing/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License"></a>
 </p>
 
@@ -169,7 +177,7 @@ bash scripts/check_id_patterns.sh Wikidata datasources/wikidata/recentData/Wikid
 bash scripts/convert_sssom.sh converted datasources/*/recentData/*.sssom.tsv
 ```
 
-Both scripts need [uv](https://docs.astral.sh/uv/), which runs a pinned version of sssom-py without installing it (set `SSSOM_PY_VERSION` to use another). `convert_sssom.sh` checks that every output file parses. In GitHub Actions, the **Convert SSSOM to RDF, OWL and JSON** workflow (`sssom2rdf.yml`) runs after each successful scheduled or manual database build on the default branch: it downloads that build's artifact, validates and converts its SSSOM files, and uploads the gzipped results (`.ttl.gz`, `.owl.gz`, `.json.gz` and the `.sssom.tsv.gz`) as `<source>_sssom_converted`. A mapping set is converted only when it changed since the last conversion: a checksum of the SSSOM files (without `publication_date`) and of the conversion scripts is stored as `<source>_sssom_checksum` and compared on the next run. Started manually, it converts the latest successful build of every source, or of one source; tick *force* to convert an unchanged mapping set again.
+Both scripts need [uv](https://docs.astral.sh/uv/), which runs a pinned version of sssom-py without installing it (set `SSSOM_PY_VERSION` to use another). `convert_sssom.sh` checks that every output file parses. In GitHub Actions, the **Convert SSSOM to RDF, OWL and JSON** workflow (`sssom2rdf.yml`) runs after each successful scheduled or manual database build on the default branch: it downloads that build's artifact, validates and converts its SSSOM files, and uploads the gzipped results (`.ttl.gz`, `.owl.gz`, `.json.gz` and the `.sssom.tsv.gz`) as `<source>_sssom_converted`. sssom-py holds a whole mapping set in memory, so every SSSOM file is checked for its size: one with more than 100,000 mappings (now NCBI, about 167,000, and UniProt, about 1.2 million) is validated and converted in parts of 100,000 mappings (`<name>_part01.sssom.ttl`, `_part02`, …; split by `scripts/split_sssom.sh`, set `SSSOM_PART_SIZE` to change the size). This also applies to the validation in the database workflows, and to any mapping set that grows past the limit later. Every part has the full metadata header with the same `mapping_set_id`, so together the parts form the one mapping set; the `.sssom.tsv.gz` is the complete set. A mapping set is converted only when it changed since the last conversion: a checksum of the SSSOM files (without `publication_date`) and of the conversion scripts is stored as `<source>_sssom_checksum` and compared on the next run. Started manually, it converts the latest successful build of every source, or of one source; tick *force* to convert an unchanged mapping set again.
 
 ---
 
